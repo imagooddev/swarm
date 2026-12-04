@@ -51,7 +51,7 @@ function spark(row, hours) {
 function against(row) {
   const p = el("span", "against");
   if (row.second) {
-    p.append(el("b", "", `${n(row.second)} got a second pool`), ". ");
+    p.append(el("b", "", `${n(row.second)} graduated`), ". ");
   }
   if (row.times === null) p.append("Launched in no other hour counted.");
   else p.append(`Its other hours average ${row.restPerHour < 0.1 ? row.restPerHour.toFixed(2) : row.restPerHour.toFixed(1)}, so this was ${n(Math.round(row.times))} times its usual.`);
@@ -107,7 +107,7 @@ async function openCoins(row, box) {
       pool.href = `https://www.geckoterminal.com/solana/pools/${encodeURIComponent(c.pool)}`;
       pool.rel = "noopener noreferrer";
       pool.target = "_blank";
-      const second = c.secondPoolAfterS === null ? "no second pool" : `second pool after ${n(c.secondPoolAfterS)} s`;
+      const second = c.secondPoolAfterS === null ? "not graduated" : `graduated after ${n(c.secondPoolAfterS)} s`;
       meta.append(`${c.name ?? "no name"}, ${c.launchpad}, ${second}, `, pool);
       if (c.creator) meta.append(document.createElement("br"), "names creator ", el("span", "address", c.creator));
       line.append(el("span", "time", `${clock(c.launchedAt)}:${two(c.launchedAt % 60)}`), el("span", "address", c.token), copy, meta);

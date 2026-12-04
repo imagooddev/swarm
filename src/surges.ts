@@ -11,7 +11,7 @@ const span = db.prepare("SELECT MIN(launched_at) a, MAX(launched_at) b FROM laun
 const iso = (t: number) => new Date(t * 1000).toISOString().slice(0, 16).replace("T", " ");
 console.log(`${total} launches from ${iso(span.a)} to ${iso(span.b)} UTC`);
 
-console.log("\nby launchpad: launches, with a second pool, second pool within 60s of launch");
+console.log("\nby launchpad: launches, graduated, graduated within 60s of launch");
 for (const r of db
   .prepare(
     `SELECT launchpad, COUNT(*) n, SUM(grad_pool IS NOT NULL) second,
@@ -28,5 +28,5 @@ const found = surges(launched, span.a, span.b, min);
 console.log(`\n${found.length} surges: a ticker launched ${min} or more times in one hour (UTC), sharpest first`);
 for (const s of found.slice(0, 40)) {
   const against = s.times === null ? "and in no other hour" : `against ${s.restPerHour.toFixed(2)} an hour otherwise (${Math.round(s.times)} times)`;
-  console.log(`  ${iso(s.hour)}  ${s.ticker.slice(0, 16).padEnd(16)} ${String(s.launches).padStart(4)} launches, ${String(s.second).padStart(3)} with a second pool, ${against}`);
+  console.log(`  ${iso(s.hour)}  ${s.ticker.slice(0, 16).padEnd(16)} ${String(s.launches).padStart(4)} launches, ${String(s.second).padStart(3)} graduated, ${against}`);
 }
