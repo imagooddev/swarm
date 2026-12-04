@@ -456,7 +456,8 @@ function frame(now) {
     }
   }
   if (!live) describe(Math.round(t));
-  draw(step(dt));
+  // Nothing is drawn while the reader is down in the board.
+  if (window.scrollY < innerHeight) draw(step(dt));
   requestAnimationFrame(frame);
 }
 
@@ -553,17 +554,16 @@ async function start() {
     canvas.style.cursor = at(e) ? "pointer" : "default";
   });
   document.addEventListener("keydown", (e) => {
-    if (e.code !== "Space" || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
+    // Only while the bubbles are on screen: further down, Space scrolls the page.
+    if (e.code !== "Space" || window.scrollY > innerHeight / 2 || e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) return;
     e.preventDefault();
     if (playing) pause();
     else play();
   });
   new ResizeObserver(size).observe($("pool"));
-  // /live opens on the last 60 minutes; the replay plays from the start.
-  if (location.pathname === "/live") {
-    document.title = "Surge board, live: the last 60 minutes of launches as bubbles";
-    setMode("live");
-  } else if (!still) play();
+  // The page opens on the last 60 minutes; /replay plays the hours from the start.
+  if (location.pathname !== "/replay") setMode("live");
+  else if (!still) play();
   else label();
   // Let the bubbles find their places before the first frame is seen.
   for (let i = 0; i < 90; i++) step(1 / 60);

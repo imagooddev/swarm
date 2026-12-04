@@ -19,8 +19,9 @@ const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
-  "/replay": ["replay.html", "text/html; charset=utf-8"],
-  "/live": ["replay.html", "text/html; charset=utf-8"],
+  // One page: these two are its older addresses, and /replay opens it playing the hours.
+  "/replay": ["index.html", "text/html; charset=utf-8"],
+  "/live": ["index.html", "text/html; charset=utf-8"],
   "/replay.css": ["replay.css", "text/css; charset=utf-8"],
   "/replay.js": ["replay.js", "text/javascript; charset=utf-8"],
 };

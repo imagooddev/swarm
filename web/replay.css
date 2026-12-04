@@ -1,11 +1,26 @@
-/* The replay: one screen, no page scroll on a desktop. */
-body.replay {
+/* One page. The live view is the first screen and exactly one screen, so the
+   board starts under the fold and is found by scrolling. */
+body.one {
+  padding: 0;
+}
+
+.screen {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100vh;
   height: 100dvh;
   padding: var(--s3) var(--s4);
   gap: var(--s3);
   overflow: hidden;
+}
+
+.board {
+  padding: var(--s6) var(--s4);
+}
+
+.side {
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .bar {
@@ -285,38 +300,62 @@ body.replay {
   accent-color: var(--accent);
 }
 
+.below {
+  align-self: center;
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 @media (max-width: 760px) {
-  body.replay {
+  .screen {
+    padding: var(--s2) var(--s3);
+    gap: var(--s2);
+  }
+
+  .bar {
     display: block;
-    height: auto;
-    padding: var(--s3);
-    overflow: visible;
+    padding-bottom: var(--s2);
+  }
+
+  .back {
+    font-size: 17px;
+  }
+
+  .now {
+    margin-top: 2px;
+    text-align: left;
+  }
+
+  .clock {
+    font-size: 21px;
+  }
+
+  .sub {
+    font-size: 13px;
   }
 
   .stage {
-    display: block;
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--s2);
   }
-
-  .pool {
-    height: 62vh;
-    margin-top: var(--s3);
-  }
-
 
   .side {
-    margin-top: var(--s4);
-    overflow: visible;
+    max-height: 27dvh;
   }
 
-  .transport {
-    position: sticky;
-    bottom: 0;
-    margin-top: var(--s4);
-    padding-bottom: var(--s2);
-    background: var(--paper);
+  .hint,
+  .below {
+    display: none;
   }
 
   .transport button {
     padding: 8px 12px;
+  }
+
+  .board {
+    padding: var(--s5) var(--s3);
   }
 }
