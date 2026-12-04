@@ -255,5 +255,24 @@ async function load() {
   }
 }
 
+// The drawings under "How it is counted" move once, when each is first on screen.
+const how = document.querySelector(".how");
+if (how && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  // Each part's place in its sequence, set here because the page allows no inline styles.
+  for (const part of how.querySelectorAll("[data-i]")) part.style.setProperty("--i", part.dataset.i);
+  how.classList.add("armed");
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        e.target.classList.add("is-in");
+        seen.unobserve(e.target);
+      }
+    },
+    { threshold: 0.5 },
+  );
+  for (const s of how.querySelectorAll(".step")) seen.observe(s);
+}
+
 load();
 setInterval(load, 60_000);

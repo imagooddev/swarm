@@ -443,6 +443,184 @@ footer p {
   }
 }
 
+/* How it is counted: four drawings, each moving once when it is first seen. */
+.how {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--s4);
+  margin-top: var(--s4);
+}
+
+.step {
+  margin: 0;
+}
+
+.step svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: var(--sheet);
+  overflow: hidden;
+}
+
+.step figcaption {
+  margin-top: var(--s3);
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.step figcaption b {
+  display: block;
+  margin-bottom: var(--s1);
+  color: var(--ink);
+  font: 600 19px/1.2 var(--display);
+}
+
+.step .ink {
+  fill: var(--ink);
+}
+
+.step .hot {
+  fill: var(--accent);
+}
+
+.step .bar {
+  fill: var(--bar);
+}
+
+.step .ln {
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.step .dash {
+  stroke: var(--soft);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.step .box {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+}
+
+.step .wire {
+  fill: none;
+  stroke: var(--bar);
+  stroke-width: 1.5;
+  stroke-dasharray: 100;
+}
+
+.step .lab {
+  fill: var(--soft);
+  font: 10px var(--text);
+}
+
+.step .hotlab {
+  fill: var(--accent);
+  font-weight: 600;
+}
+
+/* Armed by script, so without it every drawing simply shows where it ends. */
+.armed .step:not(.is-in) .a {
+  opacity: 0;
+}
+
+.step.is-in .drop {
+  animation: how-drop var(--duration-very-slow) var(--ease-bounce) backwards;
+  animation-delay: calc(var(--i) * 130ms);
+}
+
+.step.is-in .grow,
+.step.is-in .spike {
+  transform-box: fill-box;
+  transform-origin: bottom;
+  animation: how-grow 400ms var(--ease-smooth-out) backwards;
+  animation-delay: calc(var(--i) * 40ms);
+}
+
+.step.is-in .spike {
+  animation-duration: 700ms;
+  animation-timing-function: var(--ease-bounce);
+  animation-delay: 800ms;
+}
+
+.step.is-in .fade {
+  animation: how-fade 400ms ease-out 1400ms backwards;
+}
+
+.step.is-in .go {
+  animation: how-go 2400ms ease-in-out 300ms backwards;
+}
+
+.step.is-in .go.quick {
+  animation-duration: 800ms;
+}
+
+.step.is-in .draw {
+  animation: how-draw 600ms var(--ease-smooth-out) backwards;
+  animation-delay: calc(var(--i) * 110ms);
+}
+
+@keyframes how-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-70px);
+  }
+}
+
+@keyframes how-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes how-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes how-go {
+  0% {
+    transform: translate(-168px, 70px);
+  }
+
+  35% {
+    transform: translate(-103px, 52px);
+  }
+
+  65% {
+    transform: translate(-68px, 0);
+  }
+}
+
+@keyframes how-draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
+@media (max-width: 980px) {
+  .how {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .how {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step.is-in .a {
+    animation: none;
+  }
+}
+
 /* A surge's coins open and close by height, with nothing measured. */
 .fold {
   display: grid;
