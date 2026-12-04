@@ -84,14 +84,8 @@
           <h2 id="pads-h">By launchpad</h2>
           <p>A coin graduates when enough is bought on its launch curve to fill it, and it moves to an open trading pool. One that graduates within a minute of launch was filled before a crowd could find it.</p>
         </div>
-        <div class="scroll">
-          <table id="pads">
-            <thead>
-              <tr><th scope="col">Launchpad</th><th scope="col" class="num">Launches</th><th scope="col" class="num">Graduated</th><th scope="col" class="num">Within 60 seconds</th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
+        <p class="pad-key" aria-hidden="true"><span><span class="key grad"></span>Graduated</span><span><span class="key fast"></span>Graduated within 60 seconds of launch</span></p>
+        <div id="pads" class="pads" role="list"></div>
       </section>
     </main>
 

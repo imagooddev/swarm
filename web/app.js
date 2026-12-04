@@ -196,18 +196,35 @@ function hoursChart(hours) {
   $("hours-note").textContent = `Busiest: ${n(busiest.launches)} in the hour from ${clock(busiest.hour)} UTC on ${day(busiest.hour)}.`;
 }
 
+/**
+ * One row a launchpad: a bar as wide as its launches, filled as far as the
+ * share that graduated, the part that did so inside a minute picked out.
+ * Launch counts stay numbers: they run from tens to over a hundred thousand.
+ */
 function pads(list) {
-  const body = $("pads").tBodies[0];
-  body.replaceChildren(
+  const pct = (v, of) => `${((v / of) * 100).toFixed(1)}%`;
+  $("pads").replaceChildren(
     ...list.map((p) => {
-      const tr = document.createElement("tr");
-      const share = (v) => {
-        const td = el("td", "num", n(v));
-        if (p.launches && v) td.append(" ", el("small", "", `${((v / p.launches) * 100).toFixed(1)}%`));
-        return td;
-      };
-      tr.append(el("td", "", p.launchpad), el("td", "num", n(p.launches)), share(p.second), share(p.within60s));
-      return tr;
+      const row = el("div", "pad");
+      row.setAttribute("role", "listitem");
+      const count = el("span", "pad-n", n(p.launches));
+      count.appendChild(el("small", "", p.launches === 1 ? "launch" : "launches"));
+      const track = el("span", "pad-bar");
+      track.setAttribute("aria-hidden", "true");
+      for (const [cls, v] of [["grad", p.second], ["fast", p.within60s]]) {
+        if (!v) continue;
+        const part = el("span", cls);
+        part.style.width = `max(2px, ${(v / p.launches) * 100}%)`;
+        track.appendChild(part);
+      }
+      const say = el("span", "pad-say");
+      if (!p.second) say.textContent = "None graduated";
+      else {
+        say.append(el("b", "", pct(p.second, p.launches)), ` graduated (${n(p.second)})`);
+        if (p.within60s) say.append(document.createElement("br"), el("b", "fast", pct(p.within60s, p.launches)), ` within 60 seconds (${n(p.within60s)})`);
+      }
+      row.append(el("span", "pad-name", p.launchpad), count, track, say);
+      return row;
     }),
   );
 }

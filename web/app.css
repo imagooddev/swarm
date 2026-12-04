@@ -287,39 +287,6 @@ a {
   overflow: hidden;
 }
 
-.scroll {
-  overflow-x: auto;
-}
-
-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 15px;
-}
-
-th,
-td {
-  padding: var(--s3) var(--s2);
-  border-bottom: 1px solid var(--rule);
-  text-align: left;
-  white-space: nowrap;
-}
-
-th {
-  color: var(--soft);
-  font-weight: 400;
-  font-size: 14px;
-}
-
-.num {
-  text-align: right;
-}
-
-td.num small {
-  color: var(--soft);
-  font-size: 13px;
-}
-
 footer {
   margin-top: var(--s6);
   padding-top: var(--s4);
@@ -368,6 +335,110 @@ footer p {
 
   .coin .time,
   .coin .meta {
+    grid-column: 1 / -1;
+  }
+}
+
+/* By launchpad: a bar for the share of each one's launches that graduated. */
+.pad-key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s4);
+  margin: var(--s3) 0 0;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.pad-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.key {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.key.grad {
+  background: var(--ink);
+}
+
+.key.fast {
+  background: var(--accent);
+}
+
+.pad {
+  display: grid;
+  grid-template-columns: 10em 7em minmax(120px, 1fr) 17em;
+  align-items: center;
+  gap: var(--s4);
+  padding: var(--s3) var(--s2);
+  border-bottom: 1px solid var(--rule);
+}
+
+.pad-name {
+  font: 600 19px/1.2 var(--display);
+}
+
+.pad-n {
+  text-align: right;
+  font-size: 17px;
+}
+
+.pad-n small {
+  display: block;
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.pad-bar {
+  position: relative;
+  height: 18px;
+  background: #e2dbca;
+}
+
+.pad-bar span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.pad-bar .grad {
+  background: var(--ink);
+}
+
+.pad-bar .fast {
+  background: var(--accent);
+}
+
+.pad-say {
+  color: var(--soft);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.pad-say b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.pad-say b.fast {
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .pad {
+    grid-template-columns: 1fr auto;
+    gap: var(--s2) var(--s3);
+    padding: var(--s3) 0;
+  }
+
+  .pad-bar,
+  .pad-say {
     grid-column: 1 / -1;
   }
 }
