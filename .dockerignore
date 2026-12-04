@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+data
+test
+*.log
+*.pid
+.DS_Store
+fly.toml
