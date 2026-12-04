@@ -50,6 +50,11 @@ export function open(path = join(DATA_DIR, "board.db")): DatabaseSync {
       grad_pool TEXT, grad_dex TEXT, grad_at INTEGER,
       supply REAL
     );
+    CREATE TABLE IF NOT EXISTS creators (
+      token TEXT PRIMARY KEY,
+      creator TEXT,
+      read_at INTEGER NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS launches_at ON launches (launched_at);
     CREATE INDEX IF NOT EXISTS launches_symbol ON launches (symbol);
   `);

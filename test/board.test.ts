@@ -63,7 +63,7 @@ test("the coins behind a surge come back whole, with how soon each got a second 
   const db = seeded();
   const rows = launchesOf(db, "NEW", T0 + 19 * HOUR);
   assert.equal(rows.length, 22);
-  assert.deepEqual(rows[0], { token: "token57", pool: "pool57", name: "$NEW coin", symbol: "$NEW", launchpad: "meteora-dbc", launchedAt: T0 + 19 * HOUR, secondPoolAfterS: 30 });
+  assert.deepEqual(rows[0], { token: "token57", pool: "pool57", name: "$NEW coin", symbol: "$NEW", launchpad: "meteora-dbc", launchedAt: T0 + 19 * HOUR, secondPoolAfterS: 30, creator: null });
   assert.equal(rows[21].secondPoolAfterS, null);
   assert.equal(launchesOf(db, "NEW", T0 + 18 * HOUR).length, 0);
 });

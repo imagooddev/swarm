@@ -3,6 +3,7 @@
 // host), and on the server's own thread every request would wait for it.
 import { parentPort } from "node:worker_threads";
 import { build, replay } from "./board.ts";
+import { readCreators, rpcFromEnv } from "./creators.ts";
 import { deriveLaunches, loadPools, open } from "./db.ts";
 
 const db = open();
@@ -16,6 +17,17 @@ try {
   db.exec("ROLLBACK");
   throw e;
 }
+// Creators come from Solana, a few thousand coins a rebuild until every launch has been read.
+// Without an RPC in the environment, or when it fails, the board is built without them.
+const rpc = rpcFromEnv();
+let creatorsRead = 0;
+if (rpc) {
+  try {
+    creatorsRead = await readCreators(db, rpc);
+  } catch (e) {
+    console.error("creators not read:", e instanceof Error ? e.message : e);
+  }
+}
 const board = build(db);
 const builtAt = Math.floor(Date.now() / 1000);
 parentPort?.postMessage({
@@ -24,5 +36,6 @@ parentPort?.postMessage({
   replayJson: JSON.stringify({ replay: replay(db) }),
   launches: board?.launches ?? 0,
   surges: board?.latest.length ?? 0,
+  creatorsRead,
 });
 db.close();

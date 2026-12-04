@@ -55,7 +55,32 @@ function against(row) {
   }
   if (row.times === null) p.append("Launched in no other hour counted.");
   else p.append(`Its other hours average ${row.restPerHour < 0.1 ? row.restPerHour.toFixed(2) : row.restPerHour.toFixed(1)}, so this was ${n(Math.round(row.times))} times its usual.`);
+  const c = row.creators;
+  if (c) {
+    // One wallet behind a whole flood is the finding, so it gets its own words.
+    if (c.wallets === 1 && c.none === 0 && c.coins > 1) p.append(" On pump.fun, ", el("b", "", `all ${n(c.coins)} name one creator wallet`), ".");
+    else {
+      const wallets = `${n(c.wallets)} creator ${c.wallets === 1 ? "wallet" : "wallets"}`;
+      p.append(` On pump.fun, ${n(c.coins)} of them name ${wallets}${c.most.length ? `, one of them on ${n(c.most[0].coins)} coins` : ""}.`);
+    }
+  }
   return p;
+}
+
+function copyButton(text, what) {
+  const copy = el("button", "copy", "Copy");
+  copy.type = "button";
+  copy.setAttribute("aria-label", `Copy ${what}`);
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select it";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  });
+  return copy;
 }
 
 async function openCoins(row, box) {
@@ -63,22 +88,20 @@ async function openCoins(row, box) {
   try {
     const res = await fetch(`/api/surge?ticker=${encodeURIComponent(row.ticker)}&hour=${row.hour}`);
     if (!res.ok) throw new Error(String(res.status));
-    const { launches } = await res.json();
+    const { launches, creators } = await res.json();
     box.replaceChildren(el("p", "", `${n(launches.length)} coins launched as ${row.label} between ${clock(row.hour)} and ${clock(row.hour + 3600)} UTC on ${day(row.hour)}, oldest first.`));
+    if (creators?.most.length) {
+      box.appendChild(el("p", "", "Named as creator on more than one of these, read from each coin's launch account on Solana:"));
+      for (const m of creators.most) {
+        const line = el("div", "coin");
+        line.append(el("span", "time", `${n(m.coins)} coins`), el("span", "address", m.wallet), copyButton(m.wallet, "this creator wallet"));
+        box.appendChild(line);
+      }
+      box.appendChild(el("p", "", "The coins:"));
+    }
     for (const c of launches) {
       const line = el("div", "coin");
-      const copy = el("button", "copy", "Copy");
-      copy.type = "button";
-      copy.setAttribute("aria-label", `Copy the address of ${c.name ?? row.label}`);
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(c.token);
-          copy.textContent = "Copied";
-        } catch {
-          copy.textContent = "Select it";
-        }
-        setTimeout(() => (copy.textContent = "Copy"), 1600);
-      });
+      const copy = copyButton(c.token, `the address of ${c.name ?? row.label}`);
       const meta = el("span", "meta");
       const pool = el("a", "", "pool on GeckoTerminal");
       pool.href = `https://www.geckoterminal.com/solana/pools/${encodeURIComponent(c.pool)}`;
@@ -86,6 +109,7 @@ async function openCoins(row, box) {
       pool.target = "_blank";
       const second = c.secondPoolAfterS === null ? "no second pool" : `second pool after ${n(c.secondPoolAfterS)} s`;
       meta.append(`${c.name ?? "no name"}, ${c.launchpad}, ${second}, `, pool);
+      if (c.creator) meta.append(document.createElement("br"), "names creator ", el("span", "address", c.creator));
       line.append(el("span", "time", `${clock(c.launchedAt)}:${two(c.launchedAt % 60)}`), el("span", "address", c.token), copy, meta);
       box.appendChild(line);
     }

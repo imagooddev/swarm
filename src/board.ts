@@ -3,6 +3,7 @@
 // drawn, the launches per hour, and the launchpads. No network.
 
 import type { DatabaseSync } from "node:sqlite";
+import { NO_CREATOR, type Named, named } from "./creators.ts";
 import { mask } from "./mask.ts";
 import { type Launched, type Surge, surges, ticker } from "./surge.ts";
 
@@ -13,6 +14,8 @@ export type SurgeRow = Surge & {
   label: string;
   /** The ticker's launches in each hour of the period, oldest first, aligned to `Board.hours`. */
   series: number[];
+  /** The creator wallets its pump.fun coins name, read from Solana. Null until they have been read. */
+  creators: Named | null;
 };
 
 export type Board = {
@@ -72,7 +75,7 @@ export function build(db: DatabaseSync, opts: { min?: number; minTimes?: number;
     const series = t ? wanted.get(t) : undefined;
     if (series) series[i]++;
   }
-  const withSeries = (s: Surge): SurgeRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[] });
+  const withSeries = (s: Surge): SurgeRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[], creators: named(creatorsOf(db, s.ticker, s.hour)) });
 
   const launchpads = db
     .prepare(
@@ -95,16 +98,38 @@ export function build(db: DatabaseSync, opts: { min?: number; minTimes?: number;
   };
 }
 
-export type LaunchRow = { token: string; pool: string; name: string | null; symbol: string | null; launchpad: string; launchedAt: number; secondPoolAfterS: number | null };
+/** The stored creator of each pump.fun coin of `tick` launched in the hour starting at `hour`. */
+function creatorsOf(db: DatabaseSync, tick: string, hour: number): Array<string | null> {
+  const rows = db
+    .prepare("SELECT l.symbol, c.creator FROM launches l JOIN creators c ON c.token = l.token WHERE l.launched_at >= ? AND l.launched_at < ?")
+    .all(hour, hour + HOUR) as unknown as Array<{ symbol: string | null; creator: string | null }>;
+  return rows.filter((r) => ticker(r.symbol) === tick).map((r) => r.creator);
+}
+
+export type LaunchRow = {
+  token: string;
+  pool: string;
+  name: string | null;
+  symbol: string | null;
+  launchpad: string;
+  launchedAt: number;
+  secondPoolAfterS: number | null;
+  /** The creator wallet the coin names, null when it was not read or names none. */
+  creator: string | null;
+};
 
 /** The coins behind one surge: every launch of `tick` in the hour starting at `hour`, oldest first. */
 export function launchesOf(db: DatabaseSync, tick: string, hour: number): LaunchRow[] {
   const rows = db
-    .prepare("SELECT token, curve_pool pool, name, symbol, launchpad, launched_at launchedAt, grad_at gradAt FROM launches WHERE launched_at >= ? AND launched_at < ? ORDER BY launched_at")
-    .all(hour, hour + HOUR) as unknown as Array<{ token: string; pool: string; name: string | null; symbol: string | null; launchpad: string; launchedAt: number; gradAt: number | null }>;
+    .prepare(
+      `SELECT l.token, l.curve_pool pool, l.name, l.symbol, l.launchpad, l.launched_at launchedAt, l.grad_at gradAt, c.creator
+       FROM launches l LEFT JOIN creators c ON c.token = l.token
+       WHERE l.launched_at >= ? AND l.launched_at < ? ORDER BY l.launched_at`,
+    )
+    .all(hour, hour + HOUR) as unknown as Array<{ token: string; pool: string; name: string | null; symbol: string | null; launchpad: string; launchedAt: number; gradAt: number | null; creator: string | null }>;
   return rows
     .filter((r) => ticker(r.symbol) === tick)
-    .map((r) => ({ token: r.token, pool: r.pool, name: mask(r.name), symbol: mask(r.symbol), launchpad: r.launchpad, launchedAt: r.launchedAt, secondPoolAfterS: r.gradAt === null ? null : r.gradAt - r.launchedAt }));
+    .map((r) => ({ token: r.token, pool: r.pool, name: mask(r.name), symbol: mask(r.symbol), launchpad: r.launchpad, launchedAt: r.launchedAt, secondPoolAfterS: r.gradAt === null ? null : r.gradAt - r.launchedAt, creator: r.creator === NO_CREATOR ? null : r.creator }));
 }
 
 export type Replay = {

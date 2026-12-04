@@ -7,6 +7,7 @@ import { createServer } from "node:http";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { launchesOf } from "./board.ts";
+import { named } from "./creators.ts";
 import { open } from "./db.ts";
 import { ticker } from "./surge.ts";
 
@@ -35,7 +36,14 @@ let replayJson = "null";
 let builtAt = 0;
 let building = false;
 
-type Built = { ready: boolean; boardJson: string; replayJson: string; launches: number; surges: number };
+type Built = { ready: boolean; boardJson: string; replayJson: string; launches: number; surges: number; creatorsRead: number };
+
+function surgeOf(tick: string, hour: number) {
+  const launches = launchesOf(db, tick, hour);
+  // Read from the same rows the list shows, so the sum and the list cannot disagree.
+  const read = launches.filter((l) => l.launchpad === "pump-fun" && l.creator !== null).map((l) => l.creator);
+  return { ticker: tick, hour, launches, creators: named(read) };
+}
 
 function rebuild() {
   if (building) return;
@@ -45,7 +53,7 @@ function rebuild() {
   worker.once("message", (m: Built) => {
     ({ ready, boardJson, replayJson } = m);
     builtAt = Date.now();
-    console.log(`board rebuilt in ${Date.now() - started} ms: ${m.launches} launches, ${m.surges} recent surges`);
+    console.log(`board rebuilt in ${Date.now() - started} ms: ${m.launches} launches, ${m.surges} recent surges, ${m.creatorsRead} creators read`);
   });
   // The last good board stays up; the page shows how old it is.
   worker.once("error", (e) => console.error("rebuild failed:", e.message));
@@ -71,7 +79,7 @@ const server = createServer((req, res) => {
     const tick = ticker(url.searchParams.get("ticker"));
     const hour = Number(url.searchParams.get("hour"));
     if (!tick || !Number.isInteger(hour) || hour % 3600 !== 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
-    return send(200, "application/json", JSON.stringify({ ticker: tick, hour, launches: launchesOf(db, tick, hour) }));
+    return send(200, "application/json", JSON.stringify(surgeOf(tick, hour)));
   }
   if (url.pathname === "/healthz") return send(ready ? 200 : 503, "text/plain", ready ? `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago` : "no board yet");
 
