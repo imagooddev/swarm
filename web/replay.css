@@ -86,31 +86,39 @@ body.one {
   left: 0;
   z-index: 1;
   display: flex;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--paper);
+}
+
+/* The ink under the chosen tab. It slides; the tabs only change colour. */
+.pill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  background: var(--ink);
+  transition:
+    transform var(--duration-fast) var(--ease-smooth-out),
+    width var(--duration-fast) var(--ease-smooth-out);
 }
 
 .mode button {
+  position: relative;
   padding: 6px 12px;
-  border: 1px solid var(--ink);
-  background: var(--paper);
+  border: 0;
+  background: none;
   color: var(--ink);
   font: 600 13px/1.2 var(--text);
   cursor: pointer;
 }
 
-.mode button:first-child {
-  border-radius: 3px 0 0 3px;
-}
-
 .mode button + button {
-  border-left: 0;
-}
-
-.mode button:last-child {
-  border-radius: 0 3px 3px 0;
+  border-left: 1px solid var(--ink);
 }
 
 .mode button[aria-pressed="true"] {
-  background: var(--ink);
   color: var(--paper);
 }
 
@@ -298,6 +306,48 @@ body.one {
   width: 100%;
   margin: var(--s1) 0 0;
   accent-color: var(--accent);
+}
+
+/* A count that has just gone up. */
+.top .n {
+  transform-origin: right center;
+}
+
+.top .n.pop {
+  animation: pop var(--duration-very-slow) var(--ease-bounce);
+}
+
+@keyframes pop {
+  from {
+    transform: scale(1.35);
+    filter: blur(2px);
+    color: var(--accent);
+  }
+}
+
+/* A name new to the list, and the coins of a picked name. */
+.top .arrive,
+.detail.in {
+  animation: arrive var(--duration-fast) var(--ease-smooth-out);
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(var(--distance-base));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    transition: none;
+  }
+
+  .top .n.pop,
+  .top .arrive,
+  .detail.in {
+    animation: none;
+  }
 }
 
 .below {

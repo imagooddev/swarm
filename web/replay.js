@@ -200,6 +200,91 @@ function draw(live) {
   }
 }
 
+/** Moves the ink under the chosen tab. */
+function pill(instant) {
+  const on = document.querySelector('.mode [aria-pressed="true"]');
+  const p = $("pill");
+  if (instant) p.style.transition = "none";
+  p.style.width = `${on.offsetWidth}px`;
+  p.style.transform = `translateX(${on.offsetLeft}px)`;
+  if (instant) {
+    void p.offsetWidth;
+    p.style.transition = "";
+  }
+}
+
+/** Shows the detail box, arriving. */
+function reveal(box) {
+  box.hidden = false;
+  box.classList.remove("in");
+  void box.offsetWidth;
+  box.classList.add("in");
+}
+
+/**
+ * The list beside the bubbles. Rows are kept by name between reads, so in
+ * Live a count that went up can be seen going up and a name that changed
+ * place slides there; the replay only reuses them, since its hours pass
+ * faster than a row could move.
+ */
+let rows = new Map();
+function renderTop(items, empty) {
+  const list = $("top");
+  if (!items.length) {
+    rows = new Map();
+    return list.replaceChildren(el("li", "quiet", empty));
+  }
+  const move = live && !still && rows.size > 0;
+  const before = new Map();
+  if (move) for (const [k, li] of rows) before.set(k, li.getBoundingClientRect().top);
+  const next = new Map();
+  const lis = items.map((it, i) => {
+    let li = rows.get(it.key);
+    const fresh = !li;
+    if (fresh) {
+      li = document.createElement("li");
+      const btn = el("button");
+      btn.type = "button";
+      btn.append(el("span", "place"), el("span", "who"), el("span", "n"));
+      btn.addEventListener("click", () => li.pick());
+      li.appendChild(btn);
+    }
+    const btn = li.firstChild;
+    const [place, who, num] = btn.children;
+    btn.className = it.surge ? "surging" : "";
+    place.textContent = String(i + 1);
+    who.replaceChildren(it.label);
+    if (it.note) who.appendChild(el("span", "fresh", it.note));
+    num.textContent = n(it.count);
+    li.classList.toggle("arrive", move && fresh);
+    num.classList.remove("pop");
+    if (move && !fresh && it.count > li.count) {
+      void num.offsetWidth;
+      num.classList.add("pop");
+    }
+    li.count = it.count;
+    li.pick = it.pick;
+    next.set(it.key, li);
+    return li;
+  });
+  // Put back only when the order changed: putting a row back drops the keyboard's place in it.
+  const same = list.children.length === lis.length && lis.every((li, i) => list.children[i] === li);
+  if (!same) {
+    const held = list.contains(document.activeElement) ? document.activeElement : null;
+    list.replaceChildren(...lis);
+    if (held?.isConnected) held.focus();
+  }
+  if (move) {
+    for (const [k, li] of next) {
+      const was = before.get(k);
+      if (was === undefined) continue;
+      const by = was - li.getBoundingClientRect().top;
+      if (by) li.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 250, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+    }
+  }
+  rows = next;
+}
+
 /** The page's words for one whole hour: the clock, the list, the strip. */
 function describe(hour) {
   if (hour === shown) return;
@@ -217,18 +302,9 @@ function describe(hour) {
     .filter((b) => of(b) > 0)
     .sort((a, b) => of(b) - of(a))
     .slice(0, 8);
-  const list = $("top");
-  if (!top.length) return list.replaceChildren(el("li", "quiet", "No name was launched more than a handful of times this hour."));
-  list.replaceChildren(
-    ...top.map((b, i) => {
-      const li = document.createElement("li");
-      const btn = el("button", b.surges.has(hour) ? "surging" : "");
-      btn.type = "button";
-      btn.append(el("span", "place", String(i + 1)), el("span", "who", b.label), el("span", "n", n(of(b))));
-      btn.addEventListener("click", () => pick(b));
-      li.appendChild(btn);
-      return li;
-    }),
+  renderTop(
+    top.map((b) => ({ key: b.ticker, label: b.label, count: of(b), surge: b.surges.has(hour), pick: () => pick(b) })),
+    "No name was launched more than a handful of times this hour.",
   );
 }
 
@@ -274,26 +350,23 @@ function liveWords() {
 function describeLive() {
   liveWords();
   if (!liveData) return;
-  const list = $("top");
-  const top = liveData.tickers.slice(0, 8);
-  if (!top.length) return list.replaceChildren(el("li", "quiet", "No name was launched twice in the last 60 minutes counted."));
-  list.replaceChildren(
-    ...top.map((k, i) => {
-      const li = document.createElement("li");
-      const btn = el("button", k.surge ? "surging" : "");
-      btn.type = "button";
-      const who = el("span", "who", k.label);
+  renderTop(
+    liveData.tickers.slice(0, 8).map((k) => {
       const fresh = k.buckets[k.buckets.length - 1];
-      // Under the name, so the counts stay in one column.
-      if (fresh) who.appendChild(el("span", "fresh", `${n(fresh)} in the last 5 minutes`));
-      btn.append(el("span", "place", String(i + 1)), who, el("span", "n", n(k.total)));
-      btn.addEventListener("click", () => {
-        const b = liveBubbles.find((x) => x.ticker === k.ticker);
-        if (b) pick(b);
-      });
-      li.appendChild(btn);
-      return li;
+      return {
+        key: k.ticker,
+        label: k.label,
+        count: k.total,
+        surge: k.surge,
+        // Under the name, so the counts stay in one column.
+        note: fresh ? `${n(fresh)} in the last 5 minutes` : "",
+        pick: () => {
+          const b = liveBubbles.find((x) => x.ticker === k.ticker);
+          if (b) pick(b);
+        },
+      };
     }),
+    "No name was launched twice in the last 60 minutes counted.",
   );
 }
 
@@ -345,7 +418,7 @@ async function pickLive(b) {
   picked = b;
   const { from, to } = liveData;
   const box = $("detail");
-  box.hidden = false;
+  reveal(box);
   const wait = el("p", "", "Reading the coins.");
   box.replaceChildren(el("h3", "", b.label), el("p", "", `${n(b.total)} launched in the 60 minutes to ${clock(to)} UTC${b.surge ? ", a surge" : ""}.`), wait);
   try {
@@ -382,6 +455,8 @@ function setMode(m) {
     playing = false;
     label();
     bubbles = liveBubbles;
+    // The replay's rows hold an hour's counts: none of them is a count that went up.
+    rows = new Map();
     $("top").replaceChildren();
     describeLive();
     loadLive();
@@ -390,6 +465,7 @@ function setMode(m) {
     shown = -1;
   }
   size();
+  pill(false);
 }
 
 async function pick(b) {
@@ -400,7 +476,7 @@ async function pick(b) {
   t = hour;
   const at = data.hours[hour];
   const box = $("detail");
-  box.hidden = false;
+  reveal(box);
   const count = b.series[hour];
   const head = el("h3", "", b.label);
   const line = el("p", "", count ? `${n(count)} launched in the hour from ${clock(at)} UTC on ${day(at)}${b.surges.has(hour) ? ", a surge" : ""}.` : `None launched in the hour from ${clock(at)} UTC on ${day(at)}.`);
@@ -490,6 +566,7 @@ function at(event) {
 }
 
 async function start() {
+  pill(true);
   try {
     const res = await fetch("/api/replay");
     if (!res.ok) throw new Error(String(res.status));
@@ -560,7 +637,10 @@ async function start() {
     if (playing) pause();
     else play();
   });
-  new ResizeObserver(size).observe($("pool"));
+  new ResizeObserver(() => {
+    size();
+    pill(true);
+  }).observe($("pool"));
   // The page opens on the last 60 minutes; /replay plays the hours from the start.
   if (location.pathname !== "/replay") setMode("live");
   else if (!still) play();

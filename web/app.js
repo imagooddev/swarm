@@ -132,16 +132,29 @@ function surgeRow(row, hours, id) {
   const box = el("div", "coins");
   box.id = id;
   box.hidden = true;
+  // The coins sit in a fold that opens by height; closed, they are hidden outright once it has shut.
+  const fold = el("div", "fold");
+  fold.appendChild(document.createElement("div")).appendChild(box);
   b.addEventListener("click", () => {
-    const open = box.hidden;
-    box.hidden = !open;
+    const open = b.getAttribute("aria-expanded") !== "true";
     b.setAttribute("aria-expanded", String(open));
-    if (open && !box.dataset.read) {
-      box.dataset.read = "1";
-      openCoins(row, box);
+    if (open) {
+      box.hidden = false;
+      // Read once so the closed height is the one the opening starts from.
+      void fold.offsetHeight;
+      fold.classList.add("is-open");
+      if (!box.dataset.read) {
+        box.dataset.read = "1";
+        openCoins(row, box);
+      }
+    } else {
+      fold.classList.remove("is-open");
+      setTimeout(() => {
+        if (b.getAttribute("aria-expanded") !== "true") box.hidden = true;
+      }, 260);
     }
   });
-  wrap.append(b, box);
+  wrap.append(b, fold);
   return wrap;
 }
 
