@@ -50,15 +50,17 @@ let shown = -1; // the whole hour the page text describes
 let playing = false;
 let speed = 0;
 let picked = null;
+let total = false; // bubbles sized by launches so far, not by the hour showing
 let lastFrame = 0;
 
 /** A bubble's launches at a moment between two hours. */
 function valueAt(b, at) {
-  const i = Math.min(Math.floor(at), b.series.length - 1);
-  const j = Math.min(i + 1, b.series.length - 1);
+  const s = total ? b.cum : b.series;
+  const i = Math.min(Math.floor(at), s.length - 1);
+  const j = Math.min(i + 1, s.length - 1);
   const f = at - i;
   const ease = f * f * (3 - 2 * f);
-  return b.series[i] + (b.series[j] - b.series[i]) * ease;
+  return s[i] + (s[j] - s[i]) * ease;
 }
 
 function size() {
@@ -72,9 +74,10 @@ function size() {
   if (!data) return;
   // The fullest hour fills about two fifths of the pool, so nothing ever has to overlap.
   let fullest = 1;
-  for (let i = 0; i < data.hours.length; i++) {
+  const end = data.hours.length - 1;
+  for (let i = total ? end : 0; i <= end; i++) {
     let sum = 0;
-    for (const b of bubbles) sum += b.series[i];
+    for (const b of bubbles) sum += (total ? b.cum : b.series)[i];
     if (sum > fullest) fullest = sum;
   }
   scale = Math.sqrt((0.4 * W * H) / (Math.PI * fullest));
@@ -183,9 +186,10 @@ function describe(hour) {
   $("scrub").setAttribute("aria-valuetext", `${day(at)} ${clock(at)} UTC`);
   const rects = $("strip").querySelectorAll("rect");
   rects.forEach((r, i) => r.setAttribute("class", i === hour ? "here" : i < hour ? "played" : ""));
+  const of = (b) => (total ? b.cum : b.series)[hour];
   const top = bubbles
-    .filter((b) => b.series[hour] > 0)
-    .sort((a, b) => b.series[hour] - a.series[hour])
+    .filter((b) => of(b) > 0)
+    .sort((a, b) => of(b) - of(a))
     .slice(0, 8);
   const list = $("top");
   if (!top.length) return list.replaceChildren(el("li", "quiet", "No name was launched more than a handful of times this hour."));
@@ -194,7 +198,7 @@ function describe(hour) {
       const li = document.createElement("li");
       const btn = el("button", b.surges.has(hour) ? "surging" : "");
       btn.type = "button";
-      btn.append(el("span", "place", String(i + 1)), el("span", "who", b.label), el("span", "n", n(b.series[hour])));
+      btn.append(el("span", "place", String(i + 1)), el("span", "who", b.label), el("span", "n", n(of(b))));
       btn.addEventListener("click", () => pick(b));
       li.appendChild(btn);
       return li;
@@ -332,7 +336,8 @@ async function start() {
   bubbles = data.tickers.map((k, i) => {
     const turn = i * 2.39996;
     const far = Math.sqrt(i + 0.5) / Math.sqrt(data.tickers.length);
-    return { ...k, surges: new Set(k.surges), x: W / 2 + Math.cos(turn) * far * W * 0.45, y: H / 2 + Math.sin(turn) * far * H * 0.45, vx: 0, vy: 0, r: 0, v: 0 };
+    let sum = 0;
+    return { ...k, cum: k.series.map((v) => (sum += v)), surges: new Set(k.surges), x: W / 2 + Math.cos(turn) * far * W * 0.45, y: H / 2 + Math.sin(turn) * far * H * 0.45, vx: 0, vy: 0, r: 0, v: 0 };
   });
   size();
   strip();
@@ -357,6 +362,19 @@ async function start() {
     $("speed").textContent = `${SPEEDS[speed]}x`;
     $("speed").setAttribute("aria-label", `Speed, ${SPEEDS[speed]} times`);
   });
+  for (const [id, on] of [["by-hour", false], ["by-total", true]]) {
+    $(id).addEventListener("click", () => {
+      total = on;
+      $("by-hour").setAttribute("aria-pressed", String(!on));
+      $("by-total").setAttribute("aria-pressed", String(on));
+      $("top-h").textContent = on ? "Biggest so far" : "Biggest this hour";
+      $("hint").textContent = on
+        ? "Each bubble is one name. Its size is every coin launched under it so far. Orange is a surge this hour."
+        : "Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.";
+      shown = -1;
+      size();
+    });
+  }
   canvas.addEventListener("click", (e) => {
     const b = at(e);
     if (b) pick(b);

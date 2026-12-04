@@ -20,11 +20,15 @@
     <main class="stage">
       <div class="pool" id="pool">
         <canvas id="canvas" role="img" aria-label="Each name launched this hour as a bubble, sized by its launches. The same names are listed beside it."></canvas>
+        <div class="mode" role="group" aria-label="Bubble size">
+          <button type="button" id="by-hour" aria-pressed="true">This hour</button>
+          <button type="button" id="by-total" aria-pressed="false">Running total</button>
+        </div>
         <p class="hint" id="hint">Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.</p>
       </div>
 
       <aside class="side">
-        <h2>Biggest this hour</h2>
+        <h2 id="top-h">Biggest this hour</h2>
         <ol id="top" class="top"></ol>
         <div id="detail" class="detail" hidden></div>
       </aside>
