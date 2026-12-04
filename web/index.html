@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Surge board: tickers flooding Solana launchpads</title>
+    <meta name="description" content="One ticker launched many times inside an hour on Solana's launchpads, counted from every launch." />
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="top">
+      <h1>Surge board</h1>
+      <p class="lede">When one name is launched over and over inside an hour on Solana's launchpads, something set it off. This counts every launch and shows the names that flooded.</p>
+      <p class="facts" id="facts" aria-live="polite">Reading the count.</p>
+    </header>
+
+    <main>
+      <section aria-labelledby="latest-h">
+        <div class="head">
+          <h2 id="latest-h">Latest surges</h2>
+          <p id="latest-note"></p>
+        </div>
+        <div id="latest" class="surges"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+      </section>
+
+      <section aria-labelledby="hours-h">
+        <div class="head">
+          <h2 id="hours-h">Every launch, hour by hour</h2>
+          <p id="hours-note"></p>
+        </div>
+        <div id="hours" class="hours"></div>
+      </section>
+
+      <section aria-labelledby="biggest-h">
+        <div class="head">
+          <h2 id="biggest-h">Biggest surges counted</h2>
+          <p>Each name once, at its busiest hour.</p>
+        </div>
+        <div id="biggest" class="surges"></div>
+      </section>
+
+      <section aria-labelledby="pads-h">
+        <div class="head">
+          <h2 id="pads-h">By launchpad</h2>
+          <p>A second pool is where a coin goes when it leaves its launch curve. Within a minute of launch, it was arranged in advance.</p>
+        </div>
+        <div class="scroll">
+          <table id="pads">
+            <thead>
+              <tr><th scope="col">Launchpad</th><th scope="col" class="num">Launches</th><th scope="col" class="num">Got a second pool</th><th scope="col" class="num">Within 60 seconds</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <h2>How it is counted</h2>
+      <p>A launch is a token's first pool on a launchpad: pump.fun, Meteora DBC, StonkFun, Raydium LaunchLab, LetsBonk, Bags, Moonshot or Moonit. A surge is one ticker launched <span id="min">15</span> or more times in one hour (UTC), and at least <span id="times">5</span> times its own average over every other hour counted, so a name launched steadily all day is left out. Dead coins are counted like the rest. No price is shown anywhere, because a price on a launch curve is whatever the last buy printed.</p>
+      <p>Data provided by <a href="https://www.coingecko.com/en/api" rel="noopener">CoinGecko</a>.</p>
+    </footer>
+    <script src="/app.js" defer></script>
+  </body>
+</html>

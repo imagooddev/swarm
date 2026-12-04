@@ -1,0 +1,205 @@
+// The page. Everything shown is built with textContent: coin names and
+// tickers are other people's words and are never treated as markup.
+
+const $ = (id) => document.getElementById(id);
+const SVG = "http://www.w3.org/2000/svg";
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+const svg = (tag, attrs) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
+
+const n = (v) => v.toLocaleString("en-US");
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const two = (v) => String(v).padStart(2, "0");
+const day = (t) => {
+  const d = new Date(t * 1000);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`;
+};
+const clock = (t) => {
+  const d = new Date(t * 1000);
+  return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+};
+const ago = (seconds) => {
+  const m = Math.round(seconds / 60);
+  if (m < 2) return "just now";
+  if (m < 90) return `${m} minutes ago`;
+  const h = Math.round(m / 60);
+  return h < 36 ? `${h} hours ago` : `${Math.round(h / 24)} days ago`;
+};
+
+/** The ticker's launches in every hour counted, with the surge hour picked out. */
+function spark(row, hours) {
+  const peak = hours.findIndex((h) => h.hour === row.hour);
+  const top = Math.max(...row.series, 1);
+  const s = svg("svg", { class: "spark", viewBox: `0 0 ${row.series.length} 20`, preserveAspectRatio: "none", role: "img" });
+  s.appendChild(svg("title", {})).textContent = `${row.label}: launches in each hour counted, ${row.launches} at the peak`;
+  row.series.forEach((v, i) => {
+    if (!v) return;
+    const h = Math.max(2, (v / top) * 20);
+    s.appendChild(svg("rect", { x: i + 0.05, y: 20 - h, width: 0.9, height: h, class: i === peak ? "peak" : "" }));
+  });
+  return s;
+}
+
+function against(row) {
+  const p = el("span", "against");
+  if (row.second) {
+    p.append(el("b", "", `${n(row.second)} got a second pool`), ". ");
+  }
+  if (row.times === null) p.append("Launched in no other hour counted.");
+  else p.append(`Its other hours average ${row.restPerHour < 0.1 ? row.restPerHour.toFixed(2) : row.restPerHour.toFixed(1)}, so this was ${n(Math.round(row.times))} times its usual.`);
+  return p;
+}
+
+async function openCoins(row, box) {
+  box.replaceChildren(el("p", "", "Reading the coins."));
+  try {
+    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(row.ticker)}&hour=${row.hour}`);
+    if (!res.ok) throw new Error(String(res.status));
+    const { launches } = await res.json();
+    box.replaceChildren(el("p", "", `${n(launches.length)} coins launched as ${row.label} between ${clock(row.hour)} and ${clock(row.hour + 3600)} UTC on ${day(row.hour)}, oldest first.`));
+    for (const c of launches) {
+      const line = el("div", "coin");
+      const copy = el("button", "copy", "Copy");
+      copy.type = "button";
+      copy.setAttribute("aria-label", `Copy the address of ${c.name ?? row.label}`);
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(c.token);
+          copy.textContent = "Copied";
+        } catch {
+          copy.textContent = "Select it";
+        }
+        setTimeout(() => (copy.textContent = "Copy"), 1600);
+      });
+      const meta = el("span", "meta");
+      const pool = el("a", "", "pool on GeckoTerminal");
+      pool.href = `https://www.geckoterminal.com/solana/pools/${encodeURIComponent(c.pool)}`;
+      pool.rel = "noopener noreferrer";
+      pool.target = "_blank";
+      const second = c.secondPoolAfterS === null ? "no second pool" : `second pool after ${n(c.secondPoolAfterS)} s`;
+      meta.append(`${c.name ?? "no name"}, ${c.launchpad}, ${second}, `, pool);
+      line.append(el("span", "time", `${clock(c.launchedAt)}:${two(c.launchedAt % 60)}`), el("span", "address", c.token), copy, meta);
+      box.appendChild(line);
+    }
+  } catch {
+    box.replaceChildren(el("p", "failed", "The coins could not be read. Close this row and open it again."));
+  }
+}
+
+function surgeRow(row, hours, id) {
+  const wrap = el("div", "surge");
+  const b = el("button");
+  b.type = "button";
+  b.setAttribute("aria-expanded", "false");
+  b.setAttribute("aria-controls", id);
+  const when = el("span", "when");
+  when.append(day(row.hour), document.createElement("br"), `${clock(row.hour)} UTC`);
+  const count = el("span", "count", n(row.launches));
+  count.appendChild(el("small", "", "launches"));
+  b.append(when, el("span", "name", row.label), spark(row, hours), count, against(row));
+  const box = el("div", "coins");
+  box.id = id;
+  box.hidden = true;
+  b.addEventListener("click", () => {
+    const open = box.hidden;
+    box.hidden = !open;
+    b.setAttribute("aria-expanded", String(open));
+    if (open && !box.dataset.read) {
+      box.dataset.read = "1";
+      openCoins(row, box);
+    }
+  });
+  wrap.append(b, box);
+  return wrap;
+}
+
+/** Keeps open rows open across a refresh by leaving the list alone when nothing in it changed. */
+function fill(target, rows, hours, empty) {
+  const key = rows.map((r) => `${r.ticker}:${r.hour}:${r.launches}`).join("|");
+  if (target.dataset.key === key) return;
+  target.dataset.key = key;
+  if (!rows.length) return target.replaceChildren(el("p", "empty", empty));
+  target.replaceChildren(...rows.map((r, i) => surgeRow(r, hours, `${target.id}-${i}`)));
+}
+
+function hoursChart(hours) {
+  const top = Math.max(...hours.map((h) => h.launches), 1);
+  const s = svg("svg", { viewBox: `0 0 ${hours.length} 100`, preserveAspectRatio: "none", role: "img" });
+  s.appendChild(svg("title", {})).textContent = "Launches in each hour counted";
+  hours.forEach((h, i) => {
+    const height = (h.launches / top) * 100;
+    const r = svg("rect", { x: i + 0.12, y: 100 - height, width: 0.76, height });
+    r.appendChild(svg("title", {})).textContent = `${day(h.hour)} ${clock(h.hour)} UTC: ${n(h.launches)} launches`;
+    s.appendChild(r);
+  });
+  // One label per UTC day, as wide as the hours of that day that were counted.
+  const days = el("div", "days");
+  let run = 0;
+  hours.forEach((h, i) => {
+    run++;
+    const last = i === hours.length - 1;
+    if (last || day(hours[i + 1].hour) !== day(h.hour)) {
+      // A day with only a few hours counted is too narrow to carry its name.
+      const label = el("span", "", run >= 6 ? day(h.hour) : "");
+      label.style.flex = `${run} 0 0`;
+      days.appendChild(label);
+      run = 0;
+    }
+  });
+  $("hours").replaceChildren(s, days);
+  const busiest = hours.reduce((a, b) => (b.launches > a.launches ? b : a));
+  $("hours-note").textContent = `Busiest: ${n(busiest.launches)} in the hour from ${clock(busiest.hour)} UTC on ${day(busiest.hour)}.`;
+}
+
+function pads(list) {
+  const body = $("pads").tBodies[0];
+  body.replaceChildren(
+    ...list.map((p) => {
+      const tr = document.createElement("tr");
+      const share = (v) => {
+        const td = el("td", "num", n(v));
+        if (p.launches && v) td.append(" ", el("small", "", `${((v / p.launches) * 100).toFixed(1)}%`));
+        return td;
+      };
+      tr.append(el("td", "", p.launchpad), el("td", "num", n(p.launches)), share(p.second), share(p.within60s));
+      return tr;
+    }),
+  );
+}
+
+async function load() {
+  try {
+    const res = await fetch("/api/board");
+    if (!res.ok) throw new Error(String(res.status));
+    const { board } = await res.json();
+    if (!board) {
+      $("facts").textContent = "Nothing has been collected yet.";
+      $("latest").replaceChildren(el("p", "empty", "No launches have been counted yet."));
+      return;
+    }
+    const age = Date.now() / 1000 - board.to;
+    $("facts").textContent = `${n(board.launches)} launches counted from ${day(board.from)} ${clock(board.from)} to ${day(board.to)} ${clock(board.to)} UTC. Newest launch counted: ${ago(age)}.`;
+    $("min").textContent = board.min;
+    $("times").textContent = board.minTimes;
+    const since = board.hours[Math.max(0, board.hours.length - 12)].hour;
+    $("latest-note").textContent = `Since ${clock(since)} UTC on ${day(since)}. Open a row for the coins behind it.`;
+    fill($("latest"), board.latest, board.hours, `No ticker was launched ${board.min} times in one hour since ${clock(since)} UTC on ${day(since)}.`);
+    fill($("biggest"), board.biggest, board.hours, "No surge has been counted yet.");
+    hoursChart(board.hours);
+    pads(board.launchpads);
+  } catch {
+    $("facts").textContent = "The count could not be read. This page tries again every minute.";
+    if ($("latest").querySelector(".skeleton")) $("latest").replaceChildren(el("p", "failed", "The surges could not be read."));
+  }
+}
+
+load();
+setInterval(load, 60_000);

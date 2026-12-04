@@ -1,0 +1,108 @@
+// What the page shows, built from the launches table in one pass: the
+// surges, each with its ticker's hour-by-hour count so the spike can be
+// drawn, the launches per hour, and the launchpads. No network.
+
+import type { DatabaseSync } from "node:sqlite";
+import { mask } from "./mask.ts";
+import { type Launched, type Surge, surges, ticker } from "./surge.ts";
+
+const HOUR = 3600;
+
+export type SurgeRow = Surge & {
+  /** The ticker as shown: slurs have their vowels starred. `ticker` stays whole, as the key to look the surge up by. */
+  label: string;
+  /** The ticker's launches in each hour of the period, oldest first, aligned to `Board.hours`. */
+  series: number[];
+};
+
+export type Board = {
+  /** Unix seconds of the first and the newest launch counted. */
+  from: number;
+  to: number;
+  launches: number;
+  /** The fewest launches in one hour that count as a surge. */
+  min: number;
+  /** And how many times the ticker's own hourly average that hour has to be. A name launched steadily all day is a flood, not a surge. */
+  minTimes: number;
+  /** Every hour of the period, oldest first, with all launches in it. */
+  hours: Array<{ hour: number; launches: number }>;
+  launchpads: Array<{ launchpad: string; launches: number; second: number; within60s: number }>;
+  /** Surges in the newest `recentHours` hours, newest hour first, biggest first within an hour. */
+  latest: SurgeRow[];
+  /** Each ticker's biggest hour, biggest first. */
+  biggest: SurgeRow[];
+};
+
+export function build(db: DatabaseSync, opts: { min?: number; minTimes?: number; recentHours?: number; top?: number; latestCap?: number } = {}): Board | null {
+  const min = opts.min ?? 15;
+  const minTimes = opts.minTimes ?? 5;
+  const latestCap = opts.latestCap ?? 40;
+  const recentHours = opts.recentHours ?? 12;
+  const top = opts.top ?? 30;
+  const rows = db.prepare("SELECT symbol, launched_at launchedAt, grad_pool IS NOT NULL second FROM launches").all() as unknown as Array<{ symbol: string | null; launchedAt: number; second: number }>;
+  if (!rows.length) return null;
+  const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: Boolean(r.second) }));
+  let from = Number.POSITIVE_INFINITY;
+  let to = 0;
+  for (const l of launched) {
+    if (l.launchedAt < from) from = l.launchedAt;
+    if (l.launchedAt > to) to = l.launchedAt;
+  }
+  const first = Math.floor(from / HOUR) * HOUR;
+  const last = Math.floor(to / HOUR) * HOUR;
+  const count = (last - first) / HOUR + 1;
+  const index = (t: number) => (Math.floor(t / HOUR) * HOUR - first) / HOUR;
+
+  const all = surges(launched, from, to, min).filter((s) => s.times === null || s.times >= minTimes);
+  const latest = all.filter((s) => s.hour > last - recentHours * HOUR).sort((a, b) => b.hour - a.hour || b.launches - a.launches).slice(0, latestCap);
+  const peak = new Map<string, Surge>();
+  for (const s of all) {
+    const held = peak.get(s.ticker);
+    if (!held || s.launches > held.launches) peak.set(s.ticker, s);
+  }
+  const biggest = [...peak.values()].sort((a, b) => b.launches - a.launches || b.hour - a.hour).slice(0, top);
+
+  const wanted = new Map<string, number[]>();
+  for (const s of [...latest, ...biggest]) if (!wanted.has(s.ticker)) wanted.set(s.ticker, new Array<number>(count).fill(0));
+  const perHour = new Array<number>(count).fill(0);
+  for (const l of launched) {
+    const i = index(l.launchedAt);
+    perHour[i]++;
+    const t = ticker(l.symbol);
+    const series = t ? wanted.get(t) : undefined;
+    if (series) series[i]++;
+  }
+  const withSeries = (s: Surge): SurgeRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[] });
+
+  const launchpads = db
+    .prepare(
+      `SELECT launchpad, COUNT(*) launches, SUM(grad_pool IS NOT NULL) second,
+              SUM(grad_pool IS NOT NULL AND grad_at - launched_at <= 60) within60s
+       FROM launches GROUP BY 1 ORDER BY 2 DESC`,
+    )
+    .all() as unknown as Board["launchpads"];
+
+  return {
+    from,
+    to,
+    launches: launched.length,
+    min,
+    minTimes,
+    hours: perHour.map((launches, i) => ({ hour: first + i * HOUR, launches })),
+    launchpads: launchpads.map((p) => ({ launchpad: p.launchpad, launches: Number(p.launches), second: Number(p.second), within60s: Number(p.within60s) })),
+    latest: latest.map(withSeries),
+    biggest: biggest.map(withSeries),
+  };
+}
+
+export type LaunchRow = { token: string; pool: string; name: string | null; symbol: string | null; launchpad: string; launchedAt: number; secondPoolAfterS: number | null };
+
+/** The coins behind one surge: every launch of `tick` in the hour starting at `hour`, oldest first. */
+export function launchesOf(db: DatabaseSync, tick: string, hour: number): LaunchRow[] {
+  const rows = db
+    .prepare("SELECT token, curve_pool pool, name, symbol, launchpad, launched_at launchedAt, grad_at gradAt FROM launches WHERE launched_at >= ? AND launched_at < ? ORDER BY launched_at")
+    .all(hour, hour + HOUR) as unknown as Array<{ token: string; pool: string; name: string | null; symbol: string | null; launchpad: string; launchedAt: number; gradAt: number | null }>;
+  return rows
+    .filter((r) => ticker(r.symbol) === tick)
+    .map((r) => ({ token: r.token, pool: r.pool, name: mask(r.name), symbol: mask(r.symbol), launchpad: r.launchpad, launchedAt: r.launchedAt, secondPoolAfterS: r.gradAt === null ? null : r.gradAt - r.launchedAt }));
+}
