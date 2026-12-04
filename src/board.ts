@@ -106,3 +106,61 @@ export function launchesOf(db: DatabaseSync, tick: string, hour: number): Launch
     .filter((r) => ticker(r.symbol) === tick)
     .map((r) => ({ token: r.token, pool: r.pool, name: mask(r.name), symbol: mask(r.symbol), launchpad: r.launchpad, launchedAt: r.launchedAt, secondPoolAfterS: r.gradAt === null ? null : r.gradAt - r.launchedAt }));
 }
+
+export type Replay = {
+  /** Unix start of every hour of the period, oldest first. */
+  hours: number[];
+  /** All launches in each of those hours. */
+  launches: number[];
+  /** The busiest names: each one's launches hour by hour, and the hours (as indexes) that were surges. */
+  tickers: Array<{ ticker: string; label: string; series: number[]; surges: number[] }>;
+};
+
+/**
+ * The period hour by hour for the names that were ever launched `floor`
+ * times in one hour, the `cap` busiest of them. Surges are marked by the
+ * board's own rule, so the two pages never disagree about what one is.
+ */
+export function replay(db: DatabaseSync, opts: { min?: number; minTimes?: number; floor?: number; cap?: number } = {}): Replay | null {
+  const min = opts.min ?? 15;
+  const minTimes = opts.minTimes ?? 5;
+  const floor = opts.floor ?? 6;
+  const cap = opts.cap ?? 140;
+  const rows = db.prepare("SELECT symbol, launched_at launchedAt FROM launches").all() as unknown as Array<{ symbol: string | null; launchedAt: number }>;
+  if (!rows.length) return null;
+  let from = Number.POSITIVE_INFINITY;
+  let to = 0;
+  for (const r of rows) {
+    if (r.launchedAt < from) from = r.launchedAt;
+    if (r.launchedAt > to) to = r.launchedAt;
+  }
+  const first = Math.floor(from / HOUR) * HOUR;
+  const count = (Math.floor(to / HOUR) * HOUR - first) / HOUR + 1;
+  const index = (t: number) => (Math.floor(t / HOUR) * HOUR - first) / HOUR;
+  const launches = new Array<number>(count).fill(0);
+  const series = new Map<string, number[]>();
+  for (const r of rows) {
+    const i = index(r.launchedAt);
+    launches[i]++;
+    const t = ticker(r.symbol);
+    if (!t) continue;
+    let s = series.get(t);
+    if (!s) series.set(t, (s = new Array<number>(count).fill(0)));
+    s[i]++;
+  }
+  const marked = new Map<string, number[]>();
+  const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: false }));
+  for (const s of surges(launched, from, to, min)) {
+    if (s.times !== null && s.times < minTimes) continue;
+    const list = marked.get(s.ticker) ?? [];
+    list.push(index(s.hour));
+    marked.set(s.ticker, list);
+  }
+  const tickers = [...series]
+    .map(([t, s]) => ({ ticker: t, label: mask(t), series: s, surges: (marked.get(t) ?? []).sort((a, b) => a - b), peak: Math.max(...s) }))
+    .filter((t) => t.peak >= floor)
+    .sort((a, b) => b.peak - a.peak || a.ticker.localeCompare(b.ticker))
+    .slice(0, cap)
+    .map(({ peak: _peak, ...t }) => t);
+  return { hours: launches.map((_, i) => first + i * HOUR), launches, tickers };
+}

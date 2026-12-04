@@ -57,6 +57,15 @@ h1 {
   font-size: 15px;
 }
 
+.watch {
+  margin: var(--s3) 0 0;
+  font-weight: 600;
+}
+
+.watch a {
+  color: var(--accent);
+}
+
 section {
   margin-top: var(--s6);
 }

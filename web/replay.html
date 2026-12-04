@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Surge board, replayed: every hour of launches as bubbles</title>
+    <meta name="description" content="Every hour of Solana launchpad launches played back: each name is a bubble as big as its launches that hour." />
+    <link rel="stylesheet" href="/app.css" />
+    <link rel="stylesheet" href="/replay.css" />
+  </head>
+  <body class="replay">
+    <header class="bar">
+      <a class="back" href="/">Surge board</a>
+      <div class="now">
+        <p class="clock" id="clock">Reading the hours.</p>
+        <p class="sub" id="sub"></p>
+      </div>
+    </header>
+
+    <main class="stage">
+      <div class="pool" id="pool">
+        <canvas id="canvas" role="img" aria-label="Each name launched this hour as a bubble, sized by its launches. The same names are listed beside it."></canvas>
+        <p class="hint" id="hint">Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.</p>
+      </div>
+
+      <aside class="side">
+        <h2>Biggest this hour</h2>
+        <ol id="top" class="top"></ol>
+        <div id="detail" class="detail" hidden></div>
+      </aside>
+    </main>
+
+    <footer class="transport">
+      <button type="button" id="play" class="play">Play</button>
+      <button type="button" id="speed" class="speed" aria-label="Speed, 1 times">1x</button>
+      <div class="track">
+        <div id="strip" class="strip" aria-hidden="true"></div>
+        <input type="range" id="scrub" min="0" max="0" step="1" value="0" aria-label="Hour" />
+      </div>
+    </footer>
+    <script src="/replay.js" defer></script>
+  </body>
+</html>

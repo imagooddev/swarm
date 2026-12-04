@@ -1,0 +1,273 @@
+/* The replay: one screen, no page scroll on a desktop. */
+body.replay {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100dvh;
+  padding: var(--s3) var(--s4);
+  gap: var(--s3);
+  overflow: hidden;
+}
+
+.bar {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s4);
+  padding-bottom: var(--s3);
+  border-bottom: 2px solid var(--ink);
+}
+
+.back {
+  font: 600 22px/1.1 var(--display);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.now {
+  text-align: right;
+}
+
+.clock {
+  margin: 0;
+  font: 600 clamp(22px, 4vw, 40px) / 1 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.sub {
+  margin: var(--s1) 0 0;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.stage {
+  display: grid;
+  grid-template-columns: 1fr 260px;
+  gap: var(--s4);
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.pool {
+  position: relative;
+  min-height: 0;
+}
+
+.pool canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+
+.hint {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 30em;
+  margin: 0;
+  color: var(--soft);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.side {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.side h2 {
+  font-size: 18px;
+}
+
+.top {
+  margin: var(--s2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.top button {
+  display: grid;
+  grid-template-columns: 1.4em 1fr auto;
+  align-items: baseline;
+  gap: var(--s2);
+  width: 100%;
+  padding: 6px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.top button:hover {
+  background: var(--sheet);
+}
+
+.top button:focus-visible,
+.transport button:focus-visible,
+.back:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.top .place {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.top .who {
+  font: 600 17px/1.2 var(--display);
+  overflow-wrap: anywhere;
+}
+
+.top .n {
+  font-size: 15px;
+}
+
+.top .surging .who,
+.top .surging .n {
+  color: var(--accent);
+}
+
+.top .quiet {
+  padding: var(--s3) 0;
+  color: var(--soft);
+  font-size: 14px;
+}
+
+.detail {
+  margin-top: var(--s4);
+  padding: var(--s3);
+  background: var(--sheet);
+  font-size: 14px;
+}
+
+.detail h3 {
+  margin: 0;
+  font: 600 20px/1.15 var(--display);
+  overflow-wrap: anywhere;
+}
+
+.detail p {
+  margin: var(--s2) 0;
+  color: var(--soft);
+}
+
+.detail .coin {
+  grid-template-columns: 1fr auto;
+}
+
+.detail .coin .time,
+.detail .coin .meta {
+  grid-column: 1 / -1;
+}
+
+.transport {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s3);
+  max-width: none;
+  margin: 0;
+  padding-top: var(--s3);
+  border-top: 2px solid var(--ink);
+  color: var(--ink);
+}
+
+.transport button {
+  padding: 8px 16px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: var(--ink);
+  color: var(--paper);
+  font: 600 15px/1.2 var(--text);
+  cursor: pointer;
+}
+
+.transport .play {
+  min-width: 5.5em;
+}
+
+.transport .speed {
+  background: none;
+  color: var(--ink);
+}
+
+.transport button:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+
+.track {
+  flex: 1;
+  min-width: 0;
+}
+
+.strip svg {
+  display: block;
+  width: 100%;
+  height: 34px;
+}
+
+.strip rect {
+  fill: var(--bar);
+}
+
+.strip rect.played {
+  fill: var(--ink);
+}
+
+.strip rect.here {
+  fill: var(--accent);
+}
+
+.track input {
+  display: block;
+  width: 100%;
+  margin: var(--s1) 0 0;
+  accent-color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  body.replay {
+    display: block;
+    height: auto;
+    padding: var(--s3);
+    overflow: visible;
+  }
+
+  .stage {
+    display: block;
+  }
+
+  .pool {
+    height: 62vh;
+    margin-top: var(--s3);
+  }
+
+
+  .side {
+    margin-top: var(--s4);
+    overflow: visible;
+  }
+
+  .transport {
+    position: sticky;
+    bottom: 0;
+    margin-top: var(--s4);
+    padding-bottom: var(--s2);
+    background: var(--paper);
+  }
+
+  .transport button {
+    padding: 8px 12px;
+  }
+}

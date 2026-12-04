@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, launchesOf } from "../src/board.ts";
+import { build, launchesOf, replay } from "../src/board.ts";
 import { open } from "../src/db.ts";
 import { mask } from "../src/mask.ts";
 
@@ -73,4 +73,20 @@ test("a slur in a name is shown with its vowels starred, and ordinary names are 
   assert.equal(mask("Retardio"), "R*t*rdio");
   for (const fine of ["NIGERIA", "BUFFETT", "SPICE", "KIKO", "FAGIOLI", "NEGATIVE", "TRANSIT", "CHINA"]) assert.equal(mask(fine), fine);
   assert.equal(mask(null), null);
+});
+
+test("the replay carries the busy names hour by hour and marks surges by the board's rule", () => {
+  assert.equal(replay(open(":memory:")), null);
+  const r = replay(seeded());
+  assert.ok(r);
+  assert.equal(r.hours.length, 20);
+  assert.equal(r.launches.reduce((s, v) => s + v, 0), 498);
+  // DRIP never reaches six in an hour, so it is left out; biggest hour first.
+  assert.deepEqual(r.tickers.map((t) => t.ticker), ["OLD", "NEW", "FLOOD"]);
+  const [old, fresh, flood] = r.tickers;
+  assert.deepEqual(old.series.slice(2, 4), [40, 16]);
+  assert.deepEqual(old.surges, [2, 3]);
+  assert.deepEqual(fresh.surges, [19]);
+  assert.deepEqual(flood.surges, []);
+  assert.ok(flood.series.every((v) => v === 20));
 });

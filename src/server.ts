@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { type Board, build, launchesOf } from "./board.ts";
+import { type Board, build, launchesOf, replay } from "./board.ts";
 import { deriveLaunches, loadPools, open } from "./db.ts";
 import { ticker } from "./surge.ts";
 
@@ -16,6 +16,9 @@ const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
+  "/replay": ["replay.html", "text/html; charset=utf-8"],
+  "/replay.css": ["replay.css", "text/css; charset=utf-8"],
+  "/replay.js": ["replay.js", "text/javascript; charset=utf-8"],
 };
 const HEADERS = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -26,6 +29,7 @@ const HEADERS = {
 const db = open();
 let board: Board | null = null;
 let boardJson = "null";
+let replayJson = "null";
 let builtAt = 0;
 
 function rebuild() {
@@ -34,6 +38,7 @@ function rebuild() {
     loadPools(db);
     deriveLaunches(db);
     board = build(db);
+    replayJson = JSON.stringify({ replay: replay(db) });
     builtAt = Date.now();
     boardJson = JSON.stringify({ builtAt: Math.floor(builtAt / 1000), board });
     console.log(`board rebuilt in ${Date.now() - started} ms: ${board?.launches ?? 0} launches, ${board?.latest.length ?? 0} recent surges`);
@@ -55,6 +60,7 @@ const server = createServer((req, res) => {
   if (req.method !== "GET" && req.method !== "HEAD") return send(405, "text/plain", "GET only");
 
   if (url.pathname === "/api/board") return send(200, "application/json", boardJson);
+  if (url.pathname === "/api/replay") return send(200, "application/json", replayJson);
   if (url.pathname === "/api/surge") {
     const tick = ticker(url.searchParams.get("ticker"));
     const hour = Number(url.searchParams.get("hour"));
@@ -65,7 +71,7 @@ const server = createServer((req, res) => {
 
   const file = FILES[url.pathname];
   if (!file) return send(404, "text/plain", "Not found");
-  // Read on each request: three small files, and an edit shows without a restart.
+  // Read on each request: a few small files, and an edit shows without a restart.
   send(200, file[1], readFileSync(join(WEB, file[0])), "no-cache");
 });
 
