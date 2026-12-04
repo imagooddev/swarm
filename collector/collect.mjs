@@ -15,6 +15,12 @@
 // minutes the hour-old window is read; after a stop, every hour since the
 // last finished sweep is read first, up to BACKFILL_HOURS.
 //
+// Between those, every 5 minutes, the newest window is read from the top
+// only as far as the first page with nothing new on it: about 170 pools and
+// 9 pages, so the board's last hour is minutes old. New pools arrive at the
+// top of a newest-first list, so what a fast read has not reached yet has
+// only moved further down, where the hourly read still finds it.
+//
 // Run: node --env-file=../.env collector/collect.mjs   (needs COINGECKO_API_KEY)
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -30,6 +36,7 @@ const BASE = "https://pro-api.coingecko.com/api/v3/onchain/pools/megafilter";
 const DATA = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
 const STATE = join(DATA, "state.json");
 const CYCLE_MS = 55 * 60_000;
+const FAST_MS = 5 * 60_000;
 const BACKFILL_HOURS = Number(process.env.BACKFILL_HOURS ?? 80);
 const CALL_GAP_MS = 150;
 const MAX_PAGES = 400;
@@ -101,7 +108,7 @@ function record(p, tokens, seenAt) {
 
 // One hour of launches. Returns false when a page could not be read, so the
 // caller does not mark the hour as covered.
-async function sweep(hour) {
+async function sweep(hour, untilSeen = false) {
   const started = Date.now();
   let listed = 0;
   let fresh = 0;
@@ -119,6 +126,7 @@ async function sweep(hour) {
     listed += data.length;
     const tokens = new Map((body.included ?? []).filter((x) => x.type === "token").map((x) => [x.id, x.attributes]));
     const seenAt = Date.now();
+    const before = fresh;
     for (const p of data) {
       if (seen.has(p.attributes.address)) continue;
       seen.add(p.attributes.address);
@@ -128,11 +136,12 @@ async function sweep(hour) {
         `${JSON.stringify(record(p, tokens, seenAt))}\n`,
       );
     }
+    if (untilSeen && fresh === before) break;
     await sleep(CALL_GAP_MS);
   }
   appendFileSync(
     join(DATA, "sweeps.jsonl"),
-    `${JSON.stringify({ at: new Date(started).toISOString(), hours_ago: hour, pages, listed, fresh, ok, calls_total: calls, s: Math.round((Date.now() - started) / 1000) })}\n`,
+    `${JSON.stringify({ at: new Date(started).toISOString(), hours_ago: hour, fast: untilSeen || undefined, pages, listed, fresh, ok, calls_total: calls, s: Math.round((Date.now() - started) / 1000) })}\n`,
   );
   return ok;
 }
@@ -153,5 +162,12 @@ for (;;) {
     writeFileSync(STATE, JSON.stringify(state));
   }
   console.log(`${new Date().toISOString()} cycle to ${deepest}h ${allOk ? "ok" : "incomplete"}, ${seen.size} pools, ${calls} calls`);
-  await sleep(Math.max(60_000, CYCLE_MS - (Date.now() - cycleStart)));
+  // Fast reads of the newest window until the next full cycle is due.
+  for (;;) {
+    const left = CYCLE_MS - (Date.now() - cycleStart);
+    if (left <= 0) break;
+    await sleep(Math.min(FAST_MS, Math.max(left, 30_000)));
+    if (CYCLE_MS - (Date.now() - cycleStart) <= 0) break;
+    await sweep(0, true);
+  }
 }

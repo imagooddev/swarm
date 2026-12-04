@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { build, launchesOf, replay } from "../src/board.ts";
-import { open } from "../src/db.ts";
+import { mkdtempSync, appendFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build, launchesOf, live, replay } from "../src/board.ts";
+import { deriveFresh, deriveLaunches, loadPools, open } from "../src/db.ts";
 import { mask } from "../src/mask.ts";
 
 const HOUR = 3600;
@@ -89,4 +92,46 @@ test("the replay carries the busy names hour by hour and marks surges by the boa
   assert.deepEqual(fresh.surges, [19]);
   assert.deepEqual(flood.surges, []);
   assert.ok(flood.series.every((v) => v === 20));
+});
+
+test("the live window is the 60 minutes up to the newest launch, in five-minute buckets", () => {
+  assert.equal(live(open(":memory:")), null);
+  const db = seeded();
+  const l = live(db);
+  assert.ok(l);
+  // The newest launch is NEW's twenty-second of hour 19.
+  assert.equal(l.to, T0 + 19 * HOUR + 21);
+  assert.equal(l.from, l.to - HOUR + 1);
+  // Hour 19 whole (22 NEW, 1 DRIP, 20 FLOOD) and nothing of hour 18: its launches all fall in its first 20 seconds.
+  assert.equal(l.launches, 43);
+  assert.deepEqual(l.tickers.map((t) => [t.ticker, t.total, t.surge]), [
+    ["NEW", 22, true],
+    ["FLOOD", 20, false],
+  ]);
+  assert.equal(l.tickers[0].buckets.length, 12);
+  assert.equal(l.tickers[0].buckets.reduce((s, v) => s + v, 0), 22);
+  assert.equal(launchesOf(db, "NEW", l.from).length, 22);
+});
+
+test("pools are loaded from where the last read ended, and only tokens that gained a pool are derived again", () => {
+  const dir = mkdtempSync(join(tmpdir(), "board-"));
+  const file = join(dir, "pools-2026-12-01.jsonl");
+  const pool = (n: number, token: string, dex: string, at: string) => `${JSON.stringify({ pool: `p${n}`, token, dex, created_at: at, seen_at: at, name: token, symbol: token.toUpperCase(), pair: "x", price_usd: null, fdv_usd: null, reserve_usd: null, volume_h24_usd: null, buys_h24: null, sells_h24: null, buyers_h24: null })}\n`;
+  appendFileSync(file, pool(1, "aaa", "pump-fun", "2026-12-01T00:00:00Z") + pool(2, "bbb", "pump-fun", "2026-12-01T00:01:00Z"));
+  const db = open(":memory:");
+  assert.equal(loadPools(db, dir), 2);
+  assert.equal(deriveFresh(db), 2);
+  assert.equal(loadPools(db, dir), 0);
+  assert.equal(deriveFresh(db), 0);
+  // aaa graduates, ccc launches, and a line is still being written.
+  appendFileSync(file, pool(3, "aaa", "pumpswap", "2026-12-01T00:05:00Z") + pool(4, "ccc", "pump-fun", "2026-12-01T00:06:00Z") + '{"pool":"p5","tok');
+  assert.equal(loadPools(db, dir), 2);
+  assert.equal(deriveFresh(db), 2);
+  const rows = db.prepare("SELECT token, grad_pool FROM launches ORDER BY token").all() as unknown as Array<{ token: string; grad_pool: string | null }>;
+  assert.deepEqual(rows.map((r) => [r.token, r.grad_pool]), [["aaa", "p3"], ["bbb", null], ["ccc", null]]);
+  // The same store derived from nothing gives the same rows.
+  deriveLaunches(db);
+  assert.deepEqual((db.prepare("SELECT token, grad_pool FROM launches ORDER BY token").all() as unknown as Array<{ token: string; grad_pool: string | null }>).map((r) => [r.token, r.grad_pool]), [["aaa", "p3"], ["bbb", null], ["ccc", null]]);
+  appendFileSync(file, 'en":"ddd","dex":"pump-fun","created_at":"2026-12-01T00:07:00Z","seen_at":"2026-12-01T00:07:00Z","name":"d","symbol":"D","pair":"x","price_usd":null,"fdv_usd":null,"reserve_usd":null,"volume_h24_usd":null,"buys_h24":null,"sells_h24":null,"buyers_h24":null}\n');
+  assert.equal(loadPools(db, dir), 1);
 });

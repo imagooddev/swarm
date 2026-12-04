@@ -52,9 +52,18 @@ let speed = 0;
 let picked = null;
 let total = false; // bubbles sized by launches so far, not by the hour showing
 let lastFrame = 0;
+// Live: the last 60 minutes counted, read again every minute. Its bubbles are
+// a set of their own, so the replay is where it was left on the way back.
+let live = false;
+let liveData = null;
+let liveFailed = false;
+let liveBubbles = [];
+let replayBubbles = [];
+const LIVE_MS = 60_000;
 
 /** A bubble's launches at a moment between two hours. */
 function valueAt(b, at) {
+  if (live) return b.total;
   const s = total ? b.cum : b.series;
   const i = Math.min(Math.floor(at), s.length - 1);
   const j = Math.min(i + 1, s.length - 1);
@@ -71,6 +80,12 @@ function size() {
   canvas.width = Math.round(W * dpr);
   canvas.height = Math.round(H * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (live) {
+    let sum = 1;
+    for (const b of bubbles) sum += b.total;
+    scale = Math.sqrt((0.4 * W * H) / (Math.PI * sum));
+    return;
+  }
   if (!data) return;
   // The fullest hour fills about two fifths of the pool, so nothing ever has to overlap.
   let fullest = 1;
@@ -88,6 +103,7 @@ function step(dt) {
   const cy = H / 2;
   const live = [];
   for (const b of bubbles) {
+    if (b.pulse > 0) b.pulse -= dt * 0.7;
     b.v = valueAt(b, t);
     const want = b.v > 0.05 ? Math.sqrt(b.v) * scale : 0;
     b.r += (want - b.r) * Math.min(1, dt * 10);
@@ -143,11 +159,21 @@ function draw(live) {
   // Small ones first, so a big bubble's label is never under a neighbour.
   live.sort((a, b) => a.r - b.r);
   for (const b of live) {
-    const hot = b.surges.has(hour);
+    const hot = live ? b.surge : b.surges.has(hour);
     ctx.beginPath();
     ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
     ctx.fillStyle = hot ? COLOR.accent : b.r < 7 ? COLOR.bar : COLOR.calm;
     ctx.fill();
+    // A ring leaves a bubble that has just grown.
+    if (b.pulse > 0 && !still) {
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r + (1 - b.pulse) * 16, 0, Math.PI * 2);
+      ctx.globalAlpha = b.pulse * 0.7;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = hot ? COLOR.accent : COLOR.ink;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
     if (b === picked) {
       ctx.lineWidth = 2.5;
       ctx.strokeStyle = COLOR.ink;
@@ -206,7 +232,168 @@ function describe(hour) {
   );
 }
 
+const ago = (seconds) => {
+  const m = Math.round(seconds / 60);
+  if (m < 2) return "just now";
+  if (m < 90) return `${m} minutes ago`;
+  const h = Math.round(m / 60);
+  return h < 36 ? `${h} hours ago` : `${Math.round(h / 24)} days ago`;
+};
+
+function coinRow(c, label) {
+  const row = el("div", "coin");
+  const copy = el("button", "copy", "Copy");
+  copy.type = "button";
+  copy.setAttribute("aria-label", `Copy the address of ${c.name ?? label}`);
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(c.token);
+      copy.textContent = "Copied";
+    } catch {
+      copy.textContent = "Select it";
+    }
+    setTimeout(() => (copy.textContent = "Copy"), 1600);
+  });
+  const meta = el("span", "meta", `${c.name ?? "no name"}, ${c.launchpad}`);
+  row.append(el("span", "time", `${clock(c.launchedAt)}:${two(c.launchedAt % 60)}`), el("span", "address", c.token), copy, meta);
+  return row;
+}
+
+/** The clock and the line under it, which age between reads. */
+function liveWords() {
+  if (!liveData) {
+    $("clock").textContent = liveFailed ? "The live count could not be read." : "Reading the last 60 minutes.";
+    $("sub").textContent = liveFailed ? "This page tries again every minute." : "";
+    return;
+  }
+  const surging = liveData.tickers.filter((k) => k.surge).length;
+  $("clock").textContent = `Live: the 60 minutes to ${clock(liveData.to)} UTC`;
+  $("sub").textContent = `${n(liveData.launches)} launches${surging ? `, ${surging} ${surging === 1 ? "name" : "names"} surging` : ""}. Newest launch counted: ${ago(Date.now() / 1000 - liveData.to)}.`;
+}
+
+function describeLive() {
+  liveWords();
+  if (!liveData) return;
+  const list = $("top");
+  const top = liveData.tickers.slice(0, 8);
+  if (!top.length) return list.replaceChildren(el("li", "quiet", "No name was launched twice in the last 60 minutes counted."));
+  list.replaceChildren(
+    ...top.map((k, i) => {
+      const li = document.createElement("li");
+      const btn = el("button", k.surge ? "surging" : "");
+      btn.type = "button";
+      const who = el("span", "who", k.label);
+      const fresh = k.buckets[k.buckets.length - 1];
+      // Under the name, so the counts stay in one column.
+      if (fresh) who.appendChild(el("span", "fresh", `${n(fresh)} in the last 5 minutes`));
+      btn.append(el("span", "place", String(i + 1)), who, el("span", "n", n(k.total)));
+      btn.addEventListener("click", () => {
+        const b = liveBubbles.find((x) => x.ticker === k.ticker);
+        if (b) pick(b);
+      });
+      li.appendChild(btn);
+      return li;
+    }),
+  );
+}
+
+function takeLive(l) {
+  const first = !liveData;
+  liveData = l;
+  const old = new Map(liveBubbles.map((b) => [b.ticker, b]));
+  const box = $("pool").getBoundingClientRect();
+  const next = l.tickers.map((k, i) => {
+    const b = old.get(k.ticker);
+    if (b) {
+      old.delete(k.ticker);
+      if (k.total > b.total) b.pulse = 1;
+      return Object.assign(b, k);
+    }
+    const turn = i * 2.39996;
+    const far = Math.sqrt(i + 0.5) / Math.sqrt(l.tickers.length);
+    return { ...k, x: box.width / 2 + Math.cos(turn) * far * box.width * 0.45, y: box.height / 2 + Math.sin(turn) * far * box.height * 0.45, vx: 0, vy: 0, r: 0, v: 0, pulse: first ? 0 : 1 };
+  });
+  // A name that left the window shrinks away before it goes.
+  for (const b of old.values()) {
+    if (b.r < 0.4) continue;
+    b.total = 0;
+    next.push(b);
+  }
+  liveBubbles = next;
+  if (!live) return;
+  if (picked && !liveBubbles.includes(picked)) unpick();
+  bubbles = liveBubbles;
+  size();
+  describeLive();
+}
+
+async function loadLive() {
+  try {
+    const res = await fetch("/api/live");
+    if (!res.ok) throw new Error(String(res.status));
+    const l = (await res.json()).live;
+    if (!l) throw new Error("empty");
+    liveFailed = false;
+    takeLive(l);
+  } catch {
+    liveFailed = true;
+    if (live) liveWords();
+  }
+}
+
+async function pickLive(b) {
+  picked = b;
+  const { from, to } = liveData;
+  const box = $("detail");
+  box.hidden = false;
+  const wait = el("p", "", "Reading the coins.");
+  box.replaceChildren(el("h3", "", b.label), el("p", "", `${n(b.total)} launched in the 60 minutes to ${clock(to)} UTC${b.surge ? ", a surge" : ""}.`), wait);
+  try {
+    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(b.ticker)}&hour=${from}`);
+    if (!res.ok) throw new Error(String(res.status));
+    const { launches } = await res.json();
+    if (picked !== b || !live) return;
+    wait.remove();
+    // Newest first: here the newest is the news.
+    for (const c of launches.reverse()) box.appendChild(coinRow(c, b.label));
+  } catch {
+    wait.textContent = "The coins could not be read. Pick the name again.";
+    wait.className = "failed";
+  }
+}
+
+const HINTS = {
+  live: "Each bubble is one name. Its size is every coin launched under it in the last 60 minutes counted. Orange is a surge. A ring means it just grew.",
+  hour: "Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.",
+  total: "Each bubble is one name. Its size is every coin launched under it so far. Orange is a surge this hour.",
+};
+const HEADS = { live: "Biggest in the last hour", hour: "Biggest this hour", total: "Biggest so far" };
+
+function setMode(m) {
+  const was = live;
+  live = m === "live";
+  total = m === "total";
+  for (const id of ["live", "hour", "total"]) $(`by-${id}`).setAttribute("aria-pressed", String(id === m));
+  $("top-h").textContent = HEADS[m];
+  $("hint").textContent = HINTS[m];
+  document.body.classList.toggle("is-live", live);
+  if (was !== live) unpick();
+  if (live) {
+    playing = false;
+    label();
+    bubbles = liveBubbles;
+    $("top").replaceChildren();
+    describeLive();
+    loadLive();
+  } else {
+    bubbles = replayBubbles;
+    shown = -1;
+  }
+  size();
+}
+
 async function pick(b) {
+  if (live) return pickLive(b);
   pause();
   picked = b;
   const hour = Math.round(t);
@@ -227,24 +414,7 @@ async function pick(b) {
     const { launches } = await res.json();
     if (picked !== b || Math.round(t) !== hour) return;
     wait.remove();
-    for (const c of launches) {
-      const row = el("div", "coin");
-      const copy = el("button", "copy", "Copy");
-      copy.type = "button";
-      copy.setAttribute("aria-label", `Copy the address of ${c.name ?? b.label}`);
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(c.token);
-          copy.textContent = "Copied";
-        } catch {
-          copy.textContent = "Select it";
-        }
-        setTimeout(() => (copy.textContent = "Copy"), 1600);
-      });
-      const meta = el("span", "meta", `${c.name ?? "no name"}, ${c.launchpad}`);
-      row.append(el("span", "time", `${clock(c.launchedAt)}:${two(c.launchedAt % 60)}`), el("span", "address", c.token), copy, meta);
-      box.appendChild(row);
-    }
+    for (const c of launches) box.appendChild(coinRow(c, b.label));
   } catch {
     wait.textContent = "The coins could not be read. Pick the name again.";
     wait.className = "failed";
@@ -266,6 +436,7 @@ function pause() {
 }
 
 function play() {
+  if (live) setMode("hour");
   if (t >= data.hours.length - 1) t = 0;
   unpick();
   playing = true;
@@ -284,7 +455,7 @@ function frame(now) {
       pause();
     }
   }
-  describe(Math.round(t));
+  if (!live) describe(Math.round(t));
   draw(step(dt));
   requestAnimationFrame(frame);
 }
@@ -333,7 +504,7 @@ async function start() {
   }
   size();
   // Laid out on a spiral, biggest names nearest the middle, the same every visit.
-  bubbles = data.tickers.map((k, i) => {
+  bubbles = replayBubbles = data.tickers.map((k, i) => {
     const turn = i * 2.39996;
     const far = Math.sqrt(i + 0.5) / Math.sqrt(data.tickers.length);
     let sum = 0;
@@ -351,6 +522,7 @@ async function start() {
     t = best;
   }
   scrub.addEventListener("input", () => {
+    if (live) setMode("hour");
     pause();
     unpick();
     t = Number(scrub.value);
@@ -362,19 +534,16 @@ async function start() {
     $("speed").textContent = `${SPEEDS[speed]}x`;
     $("speed").setAttribute("aria-label", `Speed, ${SPEEDS[speed]} times`);
   });
-  for (const [id, on] of [["by-hour", false], ["by-total", true]]) {
-    $(id).addEventListener("click", () => {
-      total = on;
-      $("by-hour").setAttribute("aria-pressed", String(!on));
-      $("by-total").setAttribute("aria-pressed", String(on));
-      $("top-h").textContent = on ? "Biggest so far" : "Biggest this hour";
-      $("hint").textContent = on
-        ? "Each bubble is one name. Its size is every coin launched under it so far. Orange is a surge this hour."
-        : "Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.";
-      shown = -1;
-      size();
-    });
-  }
+  for (const m of ["live", "hour", "total"]) $(`by-${m}`).addEventListener("click", () => setMode(m));
+  setInterval(() => {
+    if (live && !document.hidden) loadLive();
+  }, LIVE_MS);
+  setInterval(() => {
+    if (live) liveWords();
+  }, 20_000);
+  document.addEventListener("visibilitychange", () => {
+    if (live && !document.hidden) loadLive();
+  });
   canvas.addEventListener("click", (e) => {
     const b = at(e);
     if (b) pick(b);
@@ -390,7 +559,11 @@ async function start() {
     else play();
   });
   new ResizeObserver(size).observe($("pool"));
-  if (!still) play();
+  // /live opens on the last 60 minutes; the replay plays from the start.
+  if (location.pathname === "/live") {
+    document.title = "Surge board, live: the last 60 minutes of launches as bubbles";
+    setMode("live");
+  } else if (!still) play();
   else label();
   // Let the bubbles find their places before the first frame is seen.
   for (let i = 0; i < 90; i++) step(1 / 60);

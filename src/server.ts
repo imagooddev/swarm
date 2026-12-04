@@ -1,5 +1,5 @@
 // Serves the board: the page, and the two reads behind it. The board is
-// rebuilt from the collector's files every ten minutes on a worker thread and
+// rebuilt from the collector's files every two minutes on a worker thread and
 // held in memory, so a request never waits on it.
 // Run: node src/server.ts   (PORT sets the port, 8787 by default)
 import { readFileSync } from "node:fs";
@@ -12,13 +12,15 @@ import { open } from "./db.ts";
 import { ticker } from "./surge.ts";
 
 const PORT = Number(process.env.PORT) || 8787;
-const REBUILD_MS = 10 * 60_000;
+// The collector reads the newest launches every five minutes; this keeps the board within two of that.
+const REBUILD_MS = 2 * 60_000;
 const WEB = join(import.meta.dirname, "..", "web");
 const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.css": ["app.css", "text/css; charset=utf-8"],
   "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/replay": ["replay.html", "text/html; charset=utf-8"],
+  "/live": ["replay.html", "text/html; charset=utf-8"],
   "/replay.css": ["replay.css", "text/css; charset=utf-8"],
   "/replay.js": ["replay.js", "text/javascript; charset=utf-8"],
 };
@@ -33,10 +35,11 @@ const db = open();
 let ready = false;
 let boardJson = "null";
 let replayJson = "null";
+let liveJson = "null";
 let builtAt = 0;
 let building = false;
 
-type Built = { ready: boolean; boardJson: string; replayJson: string; launches: number; surges: number; creatorsRead: number };
+type Built = { ready: boolean; boardJson: string; replayJson: string; liveJson: string; launches: number; surges: number; creatorsRead: number };
 
 function surgeOf(tick: string, hour: number) {
   const launches = launchesOf(db, tick, hour);
@@ -51,7 +54,7 @@ function rebuild() {
   const started = Date.now();
   const worker = new Worker(new URL("./rebuild.ts", import.meta.url));
   worker.once("message", (m: Built) => {
-    ({ ready, boardJson, replayJson } = m);
+    ({ ready, boardJson, replayJson, liveJson } = m);
     builtAt = Date.now();
     console.log(`board rebuilt in ${Date.now() - started} ms: ${m.launches} launches, ${m.surges} recent surges, ${m.creatorsRead} creators read`);
   });
@@ -75,10 +78,12 @@ const server = createServer((req, res) => {
 
   if (url.pathname === "/api/board") return send(200, "application/json", boardJson);
   if (url.pathname === "/api/replay") return send(200, "application/json", replayJson);
+  if (url.pathname === "/api/live") return send(200, "application/json", liveJson);
   if (url.pathname === "/api/surge") {
     const tick = ticker(url.searchParams.get("ticker"));
     const hour = Number(url.searchParams.get("hour"));
-    if (!tick || !Number.isInteger(hour) || hour % 3600 !== 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
+    // The start of any 60 minutes: a surge's hour, or the live window's first second.
+    if (!tick || !Number.isInteger(hour) || hour <= 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
     return send(200, "application/json", JSON.stringify(surgeOf(tick, hour)));
   }
   if (url.pathname === "/healthz") return send(ready ? 200 : 503, "text/plain", ready ? `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago` : "no board yet");

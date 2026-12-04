@@ -118,7 +118,7 @@ export type LaunchRow = {
   creator: string | null;
 };
 
-/** The coins behind one surge: every launch of `tick` in the hour starting at `hour`, oldest first. */
+/** The coins behind one surge: every launch of `tick` in the 60 minutes starting at `hour`, which need not be on the hour, oldest first. */
 export function launchesOf(db: DatabaseSync, tick: string, hour: number): LaunchRow[] {
   const rows = db
     .prepare(
@@ -188,4 +188,72 @@ export function replay(db: DatabaseSync, opts: { min?: number; minTimes?: number
     .slice(0, cap)
     .map(({ peak: _peak, ...t }) => t);
   return { hours: launches.map((_, i) => first + i * HOUR), launches, tickers };
+}
+
+export type Live = {
+  /** The window: the 60 minutes ending at the newest launch counted (unix seconds, both ends inside). */
+  from: number;
+  to: number;
+  /** Every launch in the window, whatever its name. */
+  launches: number;
+  /** Seconds in one bucket of a name's `buckets`. */
+  bucketS: number;
+  /** Names launched at least twice in the window, most launched first. */
+  tickers: Array<{
+    ticker: string;
+    label: string;
+    total: number;
+    /** Its launches in each five minutes of the window, oldest first. */
+    buckets: number[];
+    /** By the board's rule, on the window: `min` launches, and `minTimes` its own hourly average outside it. */
+    surge: boolean;
+  }>;
+};
+
+/**
+ * The last 60 minutes of launches, ending at the newest launch counted
+ * rather than at the clock, so the window is never part empty for being
+ * read a few minutes late: the page says how old it is.
+ */
+export function live(db: DatabaseSync, opts: { min?: number; minTimes?: number; floor?: number; cap?: number } = {}): Live | null {
+  const min = opts.min ?? 15;
+  const minTimes = opts.minTimes ?? 5;
+  const floor = opts.floor ?? 2;
+  const cap = opts.cap ?? 140;
+  const BUCKET = 300;
+  const rows = db.prepare("SELECT symbol, launched_at launchedAt FROM launches").all() as unknown as Array<{ symbol: string | null; launchedAt: number }>;
+  if (!rows.length) return null;
+  let first = Number.POSITIVE_INFINITY;
+  let to = 0;
+  for (const r of rows) {
+    if (r.launchedAt < first) first = r.launchedAt;
+    if (r.launchedAt > to) to = r.launchedAt;
+  }
+  const from = to - HOUR + 1;
+  const hours = Math.max(2, Math.ceil((to - first) / HOUR));
+  const totals = new Map<string, number>();
+  const inside = new Map<string, number[]>();
+  let launches = 0;
+  for (const r of rows) {
+    const within = r.launchedAt >= from;
+    if (within) launches++;
+    const t = ticker(r.symbol);
+    if (!t) continue;
+    totals.set(t, (totals.get(t) ?? 0) + 1);
+    if (!within) continue;
+    let b = inside.get(t);
+    if (!b) inside.set(t, (b = new Array<number>(HOUR / BUCKET).fill(0)));
+    b[Math.floor((r.launchedAt - from) / BUCKET)]++;
+  }
+  const tickers = [...inside]
+    .map(([t, buckets]) => {
+      const total = buckets.reduce((s, v) => s + v, 0);
+      const rest = (totals.get(t) as number) - total;
+      const restPerHour = rest / (hours - 1);
+      return { ticker: t, label: mask(t), total, buckets, surge: total >= min && (rest === 0 || total / restPerHour >= minTimes) };
+    })
+    .filter((t) => t.total >= floor)
+    .sort((a, b) => b.total - a.total || a.ticker.localeCompare(b.ticker))
+    .slice(0, cap);
+  return { from, to, launches, bucketS: BUCKET, tickers };
 }
