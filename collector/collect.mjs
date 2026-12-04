@@ -21,11 +21,18 @@
 // top of a newest-first list, so what a fast read has not reached yet has
 // only moved further down, where the hourly read still finds it.
 //
+// Once a cycle the allowance is read from CoinGecko's own count (usage.mjs,
+// one call) and kept in data/usage.json: if the month is heading past 80% of
+// it, the 5-minute reads stop and the hourly ones carry on alone. A restart
+// inside a cycle picks the cycle up where it was instead of reading the hour
+// again, which every deploy used to cost.
+//
 // Run: node --env-file=../.env collector/collect.mjs   (needs COINGECKO_API_KEY)
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { reading, say } from "./usage.mjs";
 
 const KEY = process.env.COINGECKO_API_KEY;
 if (!KEY) {
@@ -35,6 +42,7 @@ if (!KEY) {
 const BASE = "https://pro-api.coingecko.com/api/v3/onchain/pools/megafilter";
 const DATA = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
 const STATE = join(DATA, "state.json");
+const USAGE = join(DATA, "usage.json");
 const CYCLE_MS = 55 * 60_000;
 const FAST_MS = 5 * 60_000;
 const BACKFILL_HOURS = Number(process.env.BACKFILL_HOURS ?? 80);
@@ -146,11 +154,48 @@ async function sweep(hour, untilSeen = false) {
   return ok;
 }
 
+let usage = existsSync(USAGE) ? JSON.parse(readFileSync(USAGE, "utf8")) : null;
+/** Reads the allowance, at most once a cycle. A failed read keeps the last one. */
+async function checkUsage() {
+  if (usage && Date.now() - Date.parse(usage.at) < CYCLE_MS) return;
+  try {
+    calls++;
+    const res = await fetch("https://pro-api.coingecko.com/api/v3/key", { headers: { "x-cg-pro-api-key": KEY }, signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error(String(res.status));
+    const j = await res.json();
+    const used = Number(j.current_total_monthly_calls);
+    const limit = Number(j.monthly_call_credit);
+    if (!(used >= 0) || !(limit > 0)) throw new Error("no figures");
+    const was = usage?.fast;
+    usage = reading({ used, limit }, usage, Date.now());
+    writeFileSync(USAGE, JSON.stringify(usage));
+    if (was !== usage.fast) console.log(say(usage));
+  } catch (e) {
+    console.log(`usage not read: ${e.message}`);
+  }
+}
+
 const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { last_cycle_at: null };
 console.log(`collector up, ${seen.size} pools already stored, last cycle ${state.last_cycle_at ?? "never"}`);
 
+// A restart inside a cycle carries on with that cycle's fast reads.
+let resumed = state.last_cycle_at && Date.now() - Date.parse(state.last_cycle_at) < CYCLE_MS ? Date.parse(state.last_cycle_at) : 0;
 for (;;) {
-  const cycleStart = Date.now();
+  await checkUsage();
+  const cycleStart = resumed || Date.now();
+  if (!resumed) await cycle(cycleStart);
+  resumed = 0;
+  // Fast reads of the newest window until the next full cycle is due.
+  for (;;) {
+    const left = CYCLE_MS - (Date.now() - cycleStart);
+    if (left <= 0) break;
+    await sleep(Math.min(FAST_MS, Math.max(left, 30_000)));
+    if (CYCLE_MS - (Date.now() - cycleStart) <= 0) break;
+    if (usage?.fast !== false) await sweep(0, true);
+  }
+}
+
+async function cycle(cycleStart) {
   const behindH = state.last_cycle_at ? Math.ceil((cycleStart - Date.parse(state.last_cycle_at)) / 3_600_000) : BACKFILL_HOURS;
   const deepest = Math.min(BACKFILL_HOURS, Math.max(1, behindH));
   let allOk = true;
@@ -162,12 +207,4 @@ for (;;) {
     writeFileSync(STATE, JSON.stringify(state));
   }
   console.log(`${new Date().toISOString()} cycle to ${deepest}h ${allOk ? "ok" : "incomplete"}, ${seen.size} pools, ${calls} calls`);
-  // Fast reads of the newest window until the next full cycle is due.
-  for (;;) {
-    const left = CYCLE_MS - (Date.now() - cycleStart);
-    if (left <= 0) break;
-    await sleep(Math.min(FAST_MS, Math.max(left, 30_000)));
-    if (CYCLE_MS - (Date.now() - cycleStart) <= 0) break;
-    await sweep(0, true);
-  }
 }

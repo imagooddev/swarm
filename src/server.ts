@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { launchesOf } from "./board.ts";
 import { named } from "./creators.ts";
-import { open } from "./db.ts";
+import { say } from "../collector/usage.mjs";
+import { DATA_DIR, open } from "./db.ts";
 import { ticker } from "./surge.ts";
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -87,7 +88,15 @@ const server = createServer((req, res) => {
     if (!tick || !Number.isInteger(hour) || hour <= 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
     return send(200, "application/json", JSON.stringify(surgeOf(tick, hour)));
   }
-  if (url.pathname === "/healthz") return send(ready ? 200 : 503, "text/plain", ready ? `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago` : "no board yet");
+  if (url.pathname === "/healthz") {
+    if (!ready) return send(503, "text/plain", "no board yet");
+    // The collector's last reading of the CoinGecko allowance, when it has one.
+    let usage = "";
+    try {
+      usage = `\n${say(JSON.parse(readFileSync(join(DATA_DIR, "usage.json"), "utf8")))}`;
+    } catch {}
+    return send(200, "text/plain", `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago${usage}`);
+  }
 
   const file = FILES[url.pathname];
   if (!file) return send(404, "text/plain", "Not found");
