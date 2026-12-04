@@ -339,6 +339,45 @@ footer p {
   }
 }
 
+.more {
+  margin-top: var(--s3);
+  padding: 8px 16px;
+  border: 1px solid var(--ink);
+  border-radius: 3px;
+  background: none;
+  color: var(--ink);
+  font: 600 15px/1.2 var(--text);
+  cursor: pointer;
+  transition:
+    transform var(--duration-quick) ease-out,
+    background-color var(--duration-quick) ease-out,
+    color var(--duration-quick) ease-out;
+}
+
+.more:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.more:active {
+  transform: scale(0.96);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more {
+    transition: none;
+  }
+
+  .more:active {
+    transform: none;
+  }
+}
+
 /* By launchpad: a bar for the share of each one's launches that graduated. */
 .pad-key {
   display: flex;

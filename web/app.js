@@ -158,13 +158,35 @@ function surgeRow(row, hours, id) {
   return wrap;
 }
 
+const SHOWN = 5;
+
 /** Keeps open rows open across a refresh by leaving the list alone when nothing in it changed. */
 function fill(target, rows, hours, empty) {
   const key = rows.map((r) => `${r.ticker}:${r.hour}:${r.launches}`).join("|");
   if (target.dataset.key === key) return;
   target.dataset.key = key;
   if (!rows.length) return target.replaceChildren(el("p", "empty", empty));
-  target.replaceChildren(...rows.map((r, i) => surgeRow(r, hours, `${target.id}-${i}`)));
+  const els = rows.map((r, i) => surgeRow(r, hours, `${target.id}-${i}`));
+  target.replaceChildren(...els);
+  if (rows.length <= SHOWN) return;
+  // The first few, and a button for the rest. Whether it is open outlives a refresh.
+  const more = el("button", "more");
+  more.type = "button";
+  const set = (open) => {
+    target.dataset.open = open ? "1" : "";
+    els.forEach((e, i) => (e.hidden = !open && i >= SHOWN));
+    more.textContent = open ? "See less" : `See ${n(rows.length - SHOWN)} more`;
+    more.setAttribute("aria-expanded", String(open));
+  };
+  more.addEventListener("click", () => {
+    const open = !target.dataset.open;
+    set(open);
+    // Closing a long list from its foot would leave the reader far below it.
+    const section = target.closest("section");
+    if (!open && section.getBoundingClientRect().top < 0) section.scrollIntoView({ block: "start" });
+  });
+  set(Boolean(target.dataset.open));
+  target.appendChild(more);
 }
 
 function hoursChart(hours) {
