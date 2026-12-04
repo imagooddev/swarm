@@ -1,12 +1,13 @@
 // Serves the board: the page, and the two reads behind it. The board is
-// rebuilt from the collector's files every ten minutes and held in memory,
-// so a request never waits on the database.
+// rebuilt from the collector's files every ten minutes on a worker thread and
+// held in memory, so a request never waits on it.
 // Run: node src/server.ts   (PORT sets the port, 8787 by default)
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { type Board, build, launchesOf, replay } from "./board.ts";
-import { deriveLaunches, loadPools, open } from "./db.ts";
+import { Worker } from "node:worker_threads";
+import { launchesOf } from "./board.ts";
+import { open } from "./db.ts";
 import { ticker } from "./surge.ts";
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -26,26 +27,31 @@ const HEADERS = {
   "referrer-policy": "no-referrer",
 };
 
+// This connection only reads: the coins behind one surge. The rebuild has its own.
 const db = open();
-let board: Board | null = null;
+let ready = false;
 let boardJson = "null";
 let replayJson = "null";
 let builtAt = 0;
+let building = false;
+
+type Built = { ready: boolean; boardJson: string; replayJson: string; launches: number; surges: number };
 
 function rebuild() {
+  if (building) return;
+  building = true;
   const started = Date.now();
-  try {
-    loadPools(db);
-    deriveLaunches(db);
-    board = build(db);
-    replayJson = JSON.stringify({ replay: replay(db) });
+  const worker = new Worker(new URL("./rebuild.ts", import.meta.url));
+  worker.once("message", (m: Built) => {
+    ({ ready, boardJson, replayJson } = m);
     builtAt = Date.now();
-    boardJson = JSON.stringify({ builtAt: Math.floor(builtAt / 1000), board });
-    console.log(`board rebuilt in ${Date.now() - started} ms: ${board?.launches ?? 0} launches, ${board?.latest.length ?? 0} recent surges`);
-  } catch (e) {
-    // The last good board stays up; the page shows how old it is.
-    console.error("rebuild failed:", e instanceof Error ? e.message : e);
-  }
+    console.log(`board rebuilt in ${Date.now() - started} ms: ${m.launches} launches, ${m.surges} recent surges`);
+  });
+  // The last good board stays up; the page shows how old it is.
+  worker.once("error", (e) => console.error("rebuild failed:", e.message));
+  worker.once("exit", () => {
+    building = false;
+  });
 }
 
 rebuild();
@@ -67,7 +73,7 @@ const server = createServer((req, res) => {
     if (!tick || !Number.isInteger(hour) || hour % 3600 !== 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
     return send(200, "application/json", JSON.stringify({ ticker: tick, hour, launches: launchesOf(db, tick, hour) }));
   }
-  if (url.pathname === "/healthz") return send(board ? 200 : 503, "text/plain", board ? `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago` : "no board yet");
+  if (url.pathname === "/healthz") return send(ready ? 200 : 503, "text/plain", ready ? `ok, built ${Math.round((Date.now() - builtAt) / 1000)} s ago` : "no board yet");
 
   const file = FILES[url.pathname];
   if (!file) return send(404, "text/plain", "Not found");
