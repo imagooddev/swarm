@@ -98,3 +98,7 @@ npm test
 - `web/` is plain HTML, CSS and JavaScript, with the bubbles drawn on a canvas.
 
 Node runs the TypeScript as it is, so there is no build step and no dependency to audit. The hosted board is one small machine on Fly.io with a volume (`Dockerfile`, `fly.toml`).
+
+## Licence
+
+MIT, see `LICENSE`. That covers the code. The launch data the board collects is CoinGecko's and is not part of this repo.
