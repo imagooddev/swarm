@@ -9,7 +9,15 @@ export function mask(text: string): string;
 export function mask(text: string | null): string | null;
 export function mask(text: string | null): string | null {
   if (!text) return text;
-  let out = text;
+  let out = plain(text);
   for (const slur of SLURS) out = out.replace(slur, (m) => m.replace(/[aeiou@013!]/gi, "*"));
   return out;
+}
+
+// CoinGecko sends names written for a web page ("L&amp;C"), and a ticker is
+// upper-cased before it gets here ("L&AMP;C"). The page sets every name as
+// text, never as markup, so the plain character is what it should be given.
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", "#x27": "'" };
+function plain(text: string): string {
+  return text.replace(/&(amp|lt|gt|quot|#39|#x27);/gi, (m, e: string) => ENTITIES[e.toLowerCase()] ?? m);
 }

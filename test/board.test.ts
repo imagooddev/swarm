@@ -135,3 +135,10 @@ test("pools are loaded from where the last read ended, and only tokens that gain
   appendFileSync(file, 'en":"ddd","dex":"pump-fun","created_at":"2026-12-01T00:07:00Z","seen_at":"2026-12-01T00:07:00Z","name":"d","symbol":"D","pair":"x","price_usd":null,"fdv_usd":null,"reserve_usd":null,"volume_h24_usd":null,"buys_h24":null,"sells_h24":null,"buyers_h24":null}\n');
   assert.equal(loadPools(db, dir), 1);
 });
+
+test("a name written for a web page is shown as plain text", () => {
+  assert.equal(mask("L&amp;C"), "L&C");
+  assert.equal(mask("F&AMP;F"), "F&F");
+  assert.equal(mask("M&gt;T"), "M>T");
+  assert.equal(mask("A&B"), "A&B");
+});
