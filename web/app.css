@@ -721,3 +721,31 @@ footer p {
     transform: none;
   }
 }
+
+/* A link to one surge: its record, above the live view. */
+.shared {
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--s5) var(--s4) var(--s4);
+}
+
+.shared h2 {
+  font-size: clamp(34px, 6vw, 56px);
+  line-height: 1;
+  overflow-wrap: anywhere;
+}
+
+.shared .lede {
+  margin: var(--s3) 0 var(--s4);
+}
+
+.shared .surge {
+  border-top: 2px solid var(--ink);
+}
+
+.share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}

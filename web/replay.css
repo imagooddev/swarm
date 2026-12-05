@@ -410,9 +410,10 @@ body.one {
   }
 }
 
-/* The credit sits with the count it is the source of, on every screen size. */
+/* The credit sits under the board's name, on every screen size. */
 .credit {
-  margin: 2px 0 0;
+  margin: var(--s1) 0 0;
   color: var(--soft);
   font-size: 13px;
+  white-space: nowrap;
 }

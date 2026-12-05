@@ -30,7 +30,7 @@ test("the RPC comes from SOLANA_RPC_URL or a Helius key, and is absent without e
 function seeded() {
   const db = open(":memory:");
   const ins = db.prepare("INSERT INTO launches (token, name, symbol, launchpad, launched_at, curve_pool) VALUES (?,?,?,?,?,?)");
-  // 20 pump.fun coins and 2 on another launchpad, all BUFF in one hour; one stray an hour before so the period is two hours.
+  // 20 pump.fun coins and 2 on another launchpad, all BUFF in one hour; one stray an hour before, so the hour has one behind it to be judged against.
   for (let i = 0; i < 20; i++) ins.run(`t${i}`, "Buff", "BUFF", "pump-fun", T0 + HOUR + i, `p${i}`);
   for (let i = 20; i < 22; i++) ins.run(`t${i}`, "Buff", "BUFF", "meteora-dbc", T0 + HOUR + i, `p${i}`);
   ins.run("stray", "Other", "OTHER", "pump-fun", T0, "pstray");
@@ -60,7 +60,7 @@ test("creators are read once, a hundred accounts a call, newest first, and only 
   assert.equal(await readCreators(db, read), 0);
   assert.equal(asked.length, 1);
 
-  const b = build(db, { min: 15 });
+  const b = build(db, { min: 15, minHistoryHours: 1 });
   assert.ok(b);
   assert.deepEqual(b.biggest[0].creators, {
     coins: 18,
@@ -79,7 +79,7 @@ test("creators are read once, a hundred accounts a call, newest first, and only 
 });
 
 test("a surge whose coins were never read has no creator count", () => {
-  assert.equal(build(seeded(), { min: 15 })?.biggest[0].creators, null);
+  assert.equal(build(seeded(), { min: 15, minHistoryHours: 1 })?.biggest[0].creators, null);
   assert.equal(named([null, null]), null);
 });
 

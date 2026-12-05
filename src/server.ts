@@ -6,10 +6,12 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
-import { launchesOf } from "./board.ts";
+import { type SurgeAt, launchesOf, surgeAt } from "./board.ts";
 import { named } from "./creators.ts";
 import { say } from "../collector/usage.mjs";
 import { DATA_DIR, open } from "./db.ts";
+import { bars } from "./png.ts";
+import { HOME, head, surgeWords } from "./share.ts";
 import { ticker } from "./surge.ts";
 
 const PORT = Number(process.env.PORT) || 8787;
@@ -23,6 +25,8 @@ const FILES: Record<string, [string, string]> = {
   // One page: these two are its older addresses, and /replay opens it playing the hours.
   "/replay": ["index.html", "text/html; charset=utf-8"],
   "/live": ["index.html", "text/html; charset=utf-8"],
+  // A link to one surge: the same page, opened on that surge, with its own words in the head.
+  "/surge": ["index.html", "text/html; charset=utf-8"],
   "/replay.css": ["replay.css", "text/css; charset=utf-8"],
   "/replay.js": ["replay.js", "text/javascript; charset=utf-8"],
 };
@@ -43,11 +47,31 @@ let building = false;
 
 type Built = { ready: boolean; boardJson: string; replayJson: string; liveJson: string; launches: number; surges: number; creatorsRead: number };
 
+// One surge read on its own is a pass over a week of launches, and a link that is posted is fetched in a burst.
+const KEEP_MS = 5 * 60_000;
+const kept = new Map<string, { at: number; stats: SurgeAt | null }>();
+function statsOf(tick: string, hour: number): SurgeAt | null {
+  const key = `${tick}\n${hour}`;
+  const held = kept.get(key);
+  if (held && Date.now() - held.at < KEEP_MS) return held.stats;
+  if (kept.size > 400) kept.clear();
+  const stats = surgeAt(db, tick, hour);
+  kept.set(key, { at: Date.now(), stats });
+  return stats;
+}
+/** The ticker and the hour a link names, when they are a ticker and the start of a UTC hour. */
+function linked(url: URL): { tick: string; hour: number } | null {
+  const tick = ticker(url.searchParams.get("t"));
+  const hour = Number(url.searchParams.get("h"));
+  return tick && Number.isInteger(hour) && hour > 0 && hour % 3600 === 0 ? { tick, hour } : null;
+}
+
 function surgeOf(tick: string, hour: number) {
   const launches = launchesOf(db, tick, hour);
   // Read from the same rows the list shows, so the sum and the list cannot disagree.
   const read = launches.filter((l) => l.launchpad === "pump-fun" && l.creator !== null).map((l) => l.creator);
-  return { ticker: tick, hour, launches, creators: named(read) };
+  // On the hour, the count set against the days before it: what a link to the surge shows.
+  return { ticker: tick, hour, launches, creators: named(read), stats: hour % 3600 === 0 ? statsOf(tick, hour) : null };
 }
 
 function rebuild() {
@@ -88,6 +112,14 @@ const server = createServer((req, res) => {
     if (!tick || !Number.isInteger(hour) || hour <= 0) return send(400, "application/json", JSON.stringify({ error: "ticker and hour are needed" }));
     return send(200, "application/json", JSON.stringify(surgeOf(tick, hour)));
   }
+  if (url.pathname === "/og.png") {
+    // The picture for a link: one surge minute by minute, in the board's orange, or every hour the board shows.
+    const at = linked(url);
+    const stats = at ? statsOf(at.tick, at.hour) : null;
+    if (at && !stats?.launches) return send(404, "text/plain", "Not found");
+    const hours = stats ? stats.minutes : ((JSON.parse(boardJson) as { board: { hours: Array<{ launches: number }> } | null } | null)?.board?.hours ?? []).map((h) => h.launches);
+    return send(200, "image/png", bars(hours, stats ? "all" : null), "public, max-age=300");
+  }
   if (url.pathname === "/healthz") {
     if (!ready) return send(503, "text/plain", "no board yet");
     // The collector's last reading of the CoinGecko allowance, when it has one.
@@ -101,7 +133,16 @@ const server = createServer((req, res) => {
   const file = FILES[url.pathname];
   if (!file) return send(404, "text/plain", "Not found");
   // Read on each request: a few small files, and an edit shows without a restart.
-  send(200, file[1], readFileSync(join(WEB, file[0])), "no-cache");
+  const body = readFileSync(join(WEB, file[0]));
+  if (file[0] !== "index.html") return send(200, file[1], body, "no-cache");
+  // The page's head is written here, so a link posted somewhere shows what it leads to.
+  const origin = `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${(req.headers.host ?? "localhost").replace(/[^A-Za-z0-9.:-]/g, "")}`;
+  const at = url.pathname === "/surge" ? linked(url) : null;
+  const stats = at ? statsOf(at.tick, at.hour) : null;
+  const query = at && stats?.launches ? `?t=${encodeURIComponent(at.tick)}&h=${at.hour}` : "";
+  const words = query && stats ? surgeWords(stats, Date.now() / 1000) : HOME;
+  const meta = head({ ...words, url: `${origin}${query ? "/surge" : "/"}${query}`, image: `${origin}/og.png${query}` });
+  send(url.pathname === "/surge" && !query ? 404 : 200, file[1], body.toString("utf8").replace("<!--head-->", meta), "no-cache");
 });
 
 server.listen(PORT, () => console.log(`board on http://localhost:${PORT}`));

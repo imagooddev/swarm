@@ -53,8 +53,16 @@ function against(row) {
   if (row.second) {
     p.append(el("b", "", `${n(row.second)} graduated`), ". ");
   }
-  if (row.times === null) p.append("Launched in no other hour counted.");
-  else p.append(`Its other hours average ${row.restPerHour < 0.1 ? row.restPerHour.toFixed(2) : row.restPerHour.toFixed(1)}, so this was ${n(Math.round(row.times))} times its usual.`);
+  // What it is measured against: the days before it, or the hours while less than two days are behind it.
+  const span = row.baseHours >= 48 ? `${Math.round(row.baseHours / 24)} days` : `${Math.round(row.baseHours)} hours`;
+  if (row.judged === false) p.append("Too little had been collected before this hour to say what was usual.");
+  else if (row.times === null) p.append(`Not launched once in the ${span} before.`);
+  else {
+    const usual = row.restPerHour < 0.1 ? row.restPerHour.toFixed(2) : row.restPerHour.toFixed(1);
+    // A rate that rounds to nothing is said as a count, so the sentence never reads "averaged 0.00".
+    const was = Number(usual) > 0 ? `it averaged ${usual} an hour` : `it was launched ${n(row.rest)} ${row.rest === 1 ? "time" : "times"}`;
+    p.append(`In the ${span} before ${was}, so this was ${n(Math.round(row.times))} times its usual.`);
+  }
   const c = row.creators;
   if (c) {
     // One wallet behind a whole flood is the finding, so it gets its own words.
@@ -67,8 +75,8 @@ function against(row) {
   return p;
 }
 
-function copyButton(text, what) {
-  const copy = el("button", "copy", "Copy");
+function copyButton(text, what, label = "Copy") {
+  const copy = el("button", "copy", label);
   copy.type = "button";
   copy.setAttribute("aria-label", `Copy ${what}`);
   copy.addEventListener("click", async () => {
@@ -78,7 +86,7 @@ function copyButton(text, what) {
     } catch {
       copy.textContent = "Select it";
     }
-    setTimeout(() => (copy.textContent = "Copy"), 1600);
+    setTimeout(() => (copy.textContent = label), 1600);
   });
   return copy;
 }
@@ -90,6 +98,13 @@ async function openCoins(row, box) {
     if (!res.ok) throw new Error(String(res.status));
     const { launches, creators } = await res.json();
     box.replaceChildren(el("p", "", `${n(launches.length)} coins launched as ${row.label} between ${clock(row.hour)} and ${clock(row.hour + 3600)} UTC on ${day(row.hour)}, oldest first.`));
+    // A link that opens the board on this one surge, for as long as its launches are stored.
+    const share = el("p", "share");
+    const to = `${location.origin}/surge?t=${encodeURIComponent(row.ticker)}&h=${row.hour}`;
+    const link = el("a", "", "Link to this surge");
+    link.href = to;
+    share.append(link, copyButton(to, "a link to this surge", "Copy link"));
+    box.appendChild(share);
     if (creators?.most.length) {
       box.appendChild(el("p", "", "Named as creator on more than one of these, read from each coin's launch account on Solana:"));
       for (const m of creators.most) {
@@ -265,6 +280,9 @@ async function load() {
     $("facts").textContent = `${n(board.launches)} launches counted from ${day(board.from)} ${clock(board.from)} to ${day(board.to)} ${clock(board.to)} UTC. Newest launch counted: ${ago(age)}.`;
     $("min").textContent = board.min;
     $("times").textContent = board.minTimes;
+    const days = `${Math.round(board.windowHours / 24)} days`;
+    $("days").textContent = days;
+    $("biggest-note").textContent = `Of the last ${days}. Each name once, at its busiest hour.`;
     const since = board.hours[Math.max(0, board.hours.length - 12)].hour;
     $("latest-note").textContent = `Since ${clock(since)} UTC on ${day(since)}. Open a row for the coins behind it.`;
     fill($("latest"), board.latest, board.hours, `No ticker was launched ${board.min} times in one hour since ${clock(since)} UTC on ${day(since)}.`);
@@ -296,5 +314,41 @@ if (how && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-mot
   for (const s of how.querySelectorAll(".step")) seen.observe(s);
 }
 
+/**
+ * A link to one surge opens here: that hour's count above the live view,
+ * read from the stored launches, so it shows for a surge the board itself
+ * no longer lists.
+ */
+async function shared() {
+  if (location.pathname !== "/surge") return;
+  const q = new URLSearchParams(location.search);
+  const box = $("shared");
+  box.hidden = false;
+  const now = el("a", "", "See what is surging now");
+  now.href = "/";
+  const fail = (text) => box.replaceChildren(el("h2", "", "A shared surge"), el("p", "", text), el("p", "", now));
+  box.replaceChildren(el("p", "", "Reading the surge."));
+  try {
+    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(q.get("t") ?? "")}&hour=${encodeURIComponent(q.get("h") ?? "")}`);
+    if (!res.ok) return fail("This link does not name a ticker and an hour.");
+    const { stats } = await res.json();
+    if (!stats || !stats.launches) return fail("No coin was launched under that name in that hour, or its launches are no longer stored.");
+    const end = stats.hour + 3600;
+    const open = Date.now() / 1000 < end;
+    const say = el("p", "lede");
+    say.textContent = `${n(stats.launches)} ${stats.launches === 1 ? "launch" : "launches"} on Solana's launchpads between ${clock(stats.hour)} and ${clock(end)} UTC on ${day(stats.hour)}${open ? ", so far. The hour is still being counted." : `, ${ago(Date.now() / 1000 - end)}.`}`;
+    const hours = stats.series.map((_, i) => ({ hour: stats.hour - (stats.series.length - 1 - i) * 3600 }));
+    const row = surgeRow(stats, hours, "shared-coins");
+    const kids = [el("h2", "", stats.label), say];
+    if (stats.judged && !stats.surge) kids.push(el("p", "", "By the board's rule this hour was not a surge: it was too few launches, or too close to the name's usual."));
+    kids.push(el("p", "", now), row);
+    box.replaceChildren(...kids);
+    row.querySelector("button").click();
+  } catch {
+    fail("The surge could not be read. Load the page again in a minute.");
+  }
+}
+
+shared();
 load();
 setInterval(load, 60_000);

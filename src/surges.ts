@@ -24,9 +24,9 @@ for (const r of db
 
 const rows = db.prepare("SELECT symbol, launched_at launchedAt, grad_pool IS NOT NULL second FROM launches").all() as unknown as Array<{ symbol: string | null; launchedAt: number; second: number }>;
 const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: Boolean(r.second) }));
-const found = surges(launched, span.a, span.b, min);
+const found = surges(launched, span.a, { min });
 console.log(`\n${found.length} surges: a ticker launched ${min} or more times in one hour (UTC), sharpest first`);
 for (const s of found.slice(0, 40)) {
-  const against = s.times === null ? "and in no other hour" : `against ${s.restPerHour.toFixed(2)} an hour otherwise (${Math.round(s.times)} times)`;
+  const against = s.times === null ? `and not once in the ${Math.round(s.baseHours)} hours before` : `against ${s.restPerHour.toFixed(2)} an hour over the ${Math.round(s.baseHours)} hours before (${Math.round(s.times)} times)`;
   console.log(`  ${iso(s.hour)}  ${s.ticker.slice(0, 16).padEnd(16)} ${String(s.launches).padStart(4)} launches, ${String(s.second).padStart(3)} graduated, ${against}`);
 }

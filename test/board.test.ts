@@ -3,12 +3,17 @@ import { test } from "node:test";
 import { mkdtempSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build, launchesOf, live, replay } from "../src/board.ts";
+import { build, launchesOf, live, replay, surgeAt } from "../src/board.ts";
 import { deriveFresh, deriveLaunches, loadPools, open } from "../src/db.ts";
 import { mask } from "../src/mask.ts";
+import { bars } from "../src/png.ts";
+import { head, surgeWords } from "../src/share.ts";
 
 const HOUR = 3600;
 const T0 = 500_000 * HOUR;
+// Collecting began this many hours before hour 0, so the early hours have enough behind them to be judged.
+const LEAD = 12;
+const H = (hour: number) => T0 + (hour + LEAD) * HOUR;
 
 function seeded() {
   const db = open(":memory:");
@@ -16,18 +21,18 @@ function seeded() {
   let n = 0;
   const add = (symbol: string, hour: number, count: number, second = 0, launchpad = "pump-fun") => {
     for (let i = 0; i < count; i++) {
-      const at = T0 + hour * HOUR + i;
+      const at = H(hour) + i;
       n++;
       ins.run(`token${n}`, `${symbol} coin`, symbol, launchpad, at, `pool${n}`, i < second ? `grad${n}` : null, i < second ? at + 30 : null);
     }
   };
-  // 20 hours. OLD spikes early, NEW spikes in the newest hour, DRIP never surges.
+  // 32 hours, the first 12 a quiet lead. OLD spikes early, NEW spikes in the newest hour, DRIP never surges.
   add("OLD", 2, 40, 5);
   add("old", 3, 16);
   add("$NEW", 19, 22, 2, "meteora-dbc");
-  for (let h = 0; h < 20; h++) add("DRIP", h, 1);
+  for (let h = -LEAD; h < 20; h++) add("DRIP", h, 1);
   // FLOOD is launched 20 times every hour: over the count, never above its own rate.
-  for (let h = 0; h < 20; h++) add("FLOOD", h, 20);
+  for (let h = -LEAD; h < 20; h++) add("FLOOD", h, 20);
   return db;
 }
 
@@ -38,12 +43,12 @@ test("an empty store builds no board", () => {
 test("the board counts every launch, hour by hour and by launchpad", () => {
   const b = build(seeded());
   assert.ok(b);
-  assert.equal(b.launches, 498);
-  assert.equal(b.hours.length, 20);
-  assert.equal(b.hours.reduce((s, h) => s + h.launches, 0), 498);
-  assert.deepEqual(b.hours.slice(2, 4).map((h) => h.launches), [61, 37]);
+  assert.equal(b.launches, 750);
+  assert.equal(b.hours.length, 32);
+  assert.equal(b.hours.reduce((s, h) => s + h.launches, 0), 750);
+  assert.deepEqual(b.hours.slice(14, 16).map((h) => h.launches), [61, 37]);
   assert.deepEqual(b.launchpads, [
-    { launchpad: "pump-fun", launches: 476, second: 5, within60s: 5 },
+    { launchpad: "pump-fun", launches: 728, second: 5, within60s: 5 },
     { launchpad: "meteora-dbc", launches: 22, second: 2, within60s: 2 },
   ]);
 });
@@ -57,18 +62,18 @@ test("latest holds only recent surges; biggest holds each ticker once, at its bi
     ["NEW", 22, 2],
   ]);
   const old = b.biggest[0];
-  assert.equal(old.series.length, 20);
-  assert.deepEqual(old.series.slice(0, 5), [0, 0, 40, 16, 0]);
+  assert.equal(old.series.length, 32);
+  assert.deepEqual(old.series.slice(12, 17), [0, 0, 40, 16, 0]);
   assert.equal(old.series.reduce((s, n) => s + n, 0), 56);
 });
 
 test("the coins behind a surge come back whole, with how soon each got a second pool", () => {
   const db = seeded();
-  const rows = launchesOf(db, "NEW", T0 + 19 * HOUR);
+  const rows = launchesOf(db, "NEW", H(19));
   assert.equal(rows.length, 22);
-  assert.deepEqual(rows[0], { token: "token57", pool: "pool57", name: "$NEW coin", symbol: "$NEW", launchpad: "meteora-dbc", launchedAt: T0 + 19 * HOUR, secondPoolAfterS: 30, creator: null });
+  assert.deepEqual(rows[0], { token: "token57", pool: "pool57", name: "$NEW coin", symbol: "$NEW", launchpad: "meteora-dbc", launchedAt: H(19), secondPoolAfterS: 30, creator: null });
   assert.equal(rows[21].secondPoolAfterS, null);
-  assert.equal(launchesOf(db, "NEW", T0 + 18 * HOUR).length, 0);
+  assert.equal(launchesOf(db, "NEW", H(18)).length, 0);
 });
 
 test("a slur in a name is shown with its vowels starred, and ordinary names are left alone", () => {
@@ -82,14 +87,15 @@ test("the replay carries the busy names hour by hour and marks surges by the boa
   assert.equal(replay(open(":memory:")), null);
   const r = replay(seeded());
   assert.ok(r);
-  assert.equal(r.hours.length, 20);
-  assert.equal(r.launches.reduce((s, v) => s + v, 0), 498);
+  assert.equal(r.hours.length, 32);
+  assert.equal(r.launches.reduce((s, v) => s + v, 0), 750);
   // DRIP never reaches six in an hour, so it is left out; biggest hour first.
   assert.deepEqual(r.tickers.map((t) => t.ticker), ["OLD", "NEW", "FLOOD"]);
   const [old, fresh, flood] = r.tickers;
-  assert.deepEqual(old.series.slice(2, 4), [40, 16]);
-  assert.deepEqual(old.surges, [2, 3]);
-  assert.deepEqual(fresh.surges, [19]);
+  assert.deepEqual(old.series.slice(14, 16), [40, 16]);
+  // The second hour is measured against 15 hours that hold the first one's 40: six times its usual.
+  assert.deepEqual(old.surges, [14, 15]);
+  assert.deepEqual(fresh.surges, [31]);
   assert.deepEqual(flood.surges, []);
   assert.ok(flood.series.every((v) => v === 20));
 });
@@ -100,7 +106,7 @@ test("the live window is the 60 minutes up to the newest launch, in five-minute 
   const l = live(db);
   assert.ok(l);
   // The newest launch is NEW's twenty-second of hour 19.
-  assert.equal(l.to, T0 + 19 * HOUR + 21);
+  assert.equal(l.to, H(19) + 21);
   assert.equal(l.from, l.to - HOUR + 1);
   // Hour 19 whole (22 NEW, 1 DRIP, 20 FLOOD) and nothing of hour 18: its launches all fall in its first 20 seconds.
   assert.equal(l.launches, 43);
@@ -141,4 +147,70 @@ test("a name written for a web page is shown as plain text", () => {
   assert.equal(mask("F&AMP;F"), "F&F");
   assert.equal(mask("M&gt;T"), "M>T");
   assert.equal(mask("A&B"), "A&B");
+});
+
+test("the board shows a rolling window, and measures a surge against the window before it", () => {
+  const db = seeded();
+  // Ten hours shown: hours 10 to 19. OLD's surges are older than that and gone from the board.
+  const b = build(db, { windowHours: 10, minHistoryHours: 5 });
+  assert.ok(b);
+  assert.equal(b.windowHours, 10);
+  assert.equal(b.hours.length, 10);
+  assert.equal(b.hours[0].hour, H(10));
+  assert.equal(b.from, H(10));
+  assert.equal(b.launches, 10 * 21 + 22);
+  assert.deepEqual(b.biggest.map((s) => s.ticker), ["NEW"]);
+  assert.deepEqual(b.launchpads.map((p) => [p.launchpad, p.launches]), [["pump-fun", 210], ["meteora-dbc", 22]]);
+  const r = replay(db, { windowHours: 10, minHistoryHours: 5 });
+  assert.equal(r?.hours.length, 10);
+  assert.deepEqual(r?.tickers.map((t) => t.ticker), ["NEW", "FLOOD"]);
+});
+
+test("one surge read on its own gives the board's figures, and the same ones after later launches", () => {
+  const db = seeded();
+  const b = build(db);
+  const onBoard = b?.biggest.find((s) => s.ticker === "OLD");
+  const before = surgeAt(db, "OLD", H(3));
+  assert.ok(before);
+  // 16 launches against the 40 of the hour before, spread over the 15 hours collected by then.
+  assert.equal(before.launches, 16);
+  assert.equal(before.rest, 40);
+  assert.equal(before.baseHours, 15);
+  assert.equal(before.times, 6);
+  assert.equal(before.surge, true);
+  assert.equal(before.series.length, 48);
+  assert.deepEqual(before.series.slice(-3), [0, 40, 16]);
+  // The fixture launches one coin a second from the top of the hour.
+  assert.deepEqual(before.minutes.slice(0, 2), [16, 0]);
+  assert.equal(before.minutes.length, 60);
+  const first = surgeAt(db, "OLD", H(2));
+  assert.deepEqual([first?.launches, first?.second, first?.times, first?.surge], [40, 5, null, true]);
+  assert.deepEqual([onBoard?.launches, onBoard?.times, onBoard?.baseHours], [first?.launches, first?.times, first?.baseHours]);
+  // A day on, OLD is launched 500 more times. What its old hour was does not move.
+  const ins = db.prepare("INSERT INTO launches (token, name, symbol, launchpad, launched_at, curve_pool) VALUES (?,?,?,?,?,?)");
+  for (let i = 0; i < 500; i++) ins.run(`later${i}`, "OLD again", "OLD", "pump-fun", H(40) + i, `laterpool${i}`);
+  const after = surgeAt(db, "OLD", H(3));
+  assert.deepEqual([after?.launches, after?.rest, after?.baseHours, after?.times], [16, 40, 15, 6]);
+  // An hour with too little collected behind it is not judged, and one nobody launched in is empty.
+  assert.deepEqual([surgeAt(db, "FLOOD", H(-LEAD + 2))?.judged, surgeAt(db, "FLOOD", H(-LEAD + 2))?.surge], [false, false]);
+  assert.equal(surgeAt(db, "NOBODY", H(3))?.launches, 0);
+});
+
+test("a link's picture is a PNG of the right size, and its words escape whatever the ticker holds", () => {
+  const png = bars([0, 3, 9, 1], "all");
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  assert.equal(png.readUInt32BE(16), 1200);
+  assert.equal(png.readUInt32BE(20), 630);
+  const db = seeded();
+  const s = surgeAt(db, "OLD", H(2));
+  assert.ok(s);
+  const done = surgeWords(s, H(2) + 2 * HOUR);
+  assert.equal(done.title, "OLD: 40 launches in one hour");
+  assert.match(done.description, /^OLD was launched 40 times on Solana's launchpads, \d\d:00 to \d\d:00 UTC on \d+ \w+ \d{4}\.$/);
+  // Half way through the hour the count is not final, and the words say so.
+  assert.equal(surgeWords(s, H(2) + 1800).title, "OLD: 40 launches in one hour, so far");
+  const html = head({ title: '"><script>x</script>', description: "a & b", url: "https://board.test/surge?t=A%26B&h=1", image: "https://board.test/og.png" });
+  assert.ok(!html.includes("<script>"));
+  assert.ok(html.includes("&quot;&gt;&lt;script&gt;"));
+  assert.ok(html.includes('content="a &amp; b"'));
 });
