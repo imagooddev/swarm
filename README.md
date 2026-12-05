@@ -23,7 +23,7 @@ Built from 1 December 2026 for the Long Tail hackathon (CoinGecko API x Supertea
 
 ![By launchpad: launches, graduated, and graduated within 60 seconds](docs/launchpads.png)
 
-On 5 December 2026 at 03:26 UTC the hosted board had counted 185,400 launches since 30 November 22:23 UTC.
+On 5 December 2026 at 06:46 UTC the hosted board had counted 189,790 launches since 30 November 22:23 UTC.
 
 ## How it is counted
 
