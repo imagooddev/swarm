@@ -409,3 +409,10 @@ body.one {
     padding: var(--s5) var(--s3);
   }
 }
+
+/* The credit sits with the count it is the source of, on every screen size. */
+.credit {
+  margin: 2px 0 0;
+  color: var(--soft);
+  font-size: 13px;
+}

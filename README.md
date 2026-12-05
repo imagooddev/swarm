@@ -55,7 +55,7 @@ page=1..
 - **What is kept from each pool.** Address, creation time, exchange, the base token's address, name and symbol (from `include=base_token`), and the price, value, liquidity, volume and trade counts as they stood when it was seen. The board itself uses the first six: the launch is the creation time of a token's first pool on a launchpad, and graduation is a later pool of the same token on another exchange.
 - **Staying inside the allowance.** Once a cycle the collector reads its own usage from `/key` and projects the month's total. If that passes 80% of the allowance the 5-minute reads stop and the hourly reads carry on alone, coming back under 60% (`collector/usage.mjs`). The figure is on `/healthz`.
 
-Data provided by [CoinGecko](https://www.coingecko.com/en/api).
+Powered by [CoinGecko API](https://www.coingecko.com/en/api/).
 
 ## How Solana is used
 
