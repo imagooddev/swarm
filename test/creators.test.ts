@@ -78,7 +78,7 @@ test("creators are read once, a hundred accounts a call, newest first, and only 
   assert.equal(rows[21].creator, null);
 });
 
-test("a surge whose coins were never read has no creator count", () => {
+test("a swarm whose coins were never read has no creator count", () => {
   assert.equal(build(seeded(), { min: 15, minHistoryHours: 1 })?.biggest[0].creators, null);
   assert.equal(named([null, null]), null);
 });

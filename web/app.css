@@ -6,6 +6,9 @@
   --rule: #d8d1c2;
   --bar: #b9b1a0;
   --accent: #c2410c;
+  /* A bubble that is not a swarm. */
+  --calm: #e2dbca;
+  color-scheme: light;
   --display: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --text: "Avenir Next", Avenir, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -22,6 +25,33 @@
   --ease-smooth-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
   --distance-base: 8px;
+}
+
+/* Night: the visitor's own setting unless they chose a mode with the switch. */
+:root[data-theme="dark"] {
+    --paper: #131210;
+    --sheet: #1b1a17;
+    --ink: #f3efe6;
+    --soft: #a39c8d;
+    --rule: #35322c;
+    --bar: #5a554b;
+    --accent: #f2571d;
+    --calm: #2b2823;
+    color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #131210;
+    --sheet: #1b1a17;
+    --ink: #f3efe6;
+    --soft: #a39c8d;
+    --rule: #35322c;
+    --bar: #5a554b;
+    --accent: #f2571d;
+    --calm: #2b2823;
+    color-scheme: dark;
+  }
 }
 
 * {
@@ -100,12 +130,12 @@ h2 {
   text-wrap: pretty;
 }
 
-/* A surge: one row, opened to show the coins behind it. */
-.surge {
+/* A swarm: one row, opened to show the coins behind it. */
+.swarm {
   border-bottom: 1px solid var(--rule);
 }
 
-.surge > button {
+.swarm > button {
   display: grid;
   grid-template-columns: 6.5em minmax(7em, 1.1fr) minmax(120px, 2fr) 5.5em minmax(11em, 1.2fr);
   align-items: center;
@@ -120,11 +150,11 @@ h2 {
   cursor: pointer;
 }
 
-.surge > button:hover {
+.swarm > button:hover {
   background: var(--sheet);
 }
 
-.surge > button:focus-visible,
+.swarm > button:focus-visible,
 .copy:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--ink);
@@ -314,7 +344,7 @@ footer p {
     margin-top: var(--s5);
   }
 
-  .surge > button {
+  .swarm > button {
     grid-template-columns: 1fr auto;
     gap: var(--s2) var(--s3);
     padding: var(--s3) 0;
@@ -436,7 +466,7 @@ footer p {
 .pad-bar {
   position: relative;
   height: 18px;
-  background: #e2dbca;
+  background: var(--calm);
 }
 
 .pad-bar span {
@@ -660,7 +690,7 @@ footer p {
   }
 }
 
-/* A surge's coins open and close by height, with nothing measured. */
+/* A swarm's coins open and close by height, with nothing measured. */
 .fold {
   display: grid;
   grid-template-rows: 0fr;
@@ -677,7 +707,7 @@ footer p {
 }
 
 /* Pressing a control pushes it in. */
-.surge > button,
+.swarm > button,
 .copy,
 .mode button,
 .top button,
@@ -694,7 +724,7 @@ footer p {
   transform: scale(0.96);
 }
 
-.surge > button:active,
+.swarm > button:active,
 .top button:active {
   transform: scale(0.99);
 }
@@ -705,7 +735,7 @@ footer p {
   }
 
   .fold,
-  .surge > button,
+  .swarm > button,
   .copy,
   .mode button,
   .top button,
@@ -716,13 +746,13 @@ footer p {
   .copy:active,
   .mode button:active,
   .transport button:active,
-  .surge > button:active,
+  .swarm > button:active,
   .top button:active {
     transform: none;
   }
 }
 
-/* A link to one surge: its record, above the live view. */
+/* A link to one swarm: its record, above the live view. */
 .shared {
   max-width: 1120px;
   margin: 0 auto;
@@ -739,7 +769,7 @@ footer p {
   margin: var(--s3) 0 var(--s4);
 }
 
-.shared .surge {
+.shared .swarm {
   border-top: 2px solid var(--ink);
 }
 

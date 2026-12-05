@@ -1,18 +1,18 @@
-// A surge is one ticker launched many times inside one hour, far above its
+// A swarm is one ticker launched many times inside one hour, far above its
 // own rate over the days before it. It is counted from the launch list
 // alone: no model, no prices, no extra API calls.
 //
 // "Its own rate" is its launches an hour over the seven days before the
 // hour, or over as much of that as has been collected. Looking only
 // backwards means the figure for an hour is settled when the hour ends and
-// never moves again, which a link to a surge depends on. Seven days and not
+// never moves again, which a link to a swarm depends on. Seven days and not
 // one: measured on 83 hours of launches (2026-12-05), a one-day window let a
-// long surge become its own "usual" and dropped its later hours (SUZY at 51
-// launches), where three days found the same surges as the whole period.
+// long swarm become its own "usual" and dropped its later hours (SUZY at 51
+// launches), where three days found the same swarms as the whole period.
 
 export type Launched = { symbol: string | null; launchedAt: number; second: boolean };
 
-export type Surge = {
+export type Swarm = {
   ticker: string;
   /** Unix start of the hour. */
   hour: number;
@@ -64,7 +64,7 @@ export function against(launches: number, rest: number, baseHours: number): { re
  * the first launch ever collected; `launches` need only reach one window
  * behind the oldest hour wanted.
  */
-export function surges(launches: Launched[], from: number, rule: Rule = {}): Surge[] {
+export function swarms(launches: Launched[], from: number, rule: Rule = {}): Swarm[] {
   const min = rule.min ?? 15;
   const byTicker = new Map<string, Map<number, { launches: number; second: number }>>();
   for (const l of launches) {
@@ -78,7 +78,7 @@ export function surges(launches: Launched[], from: number, rule: Rule = {}): Sur
     if (l.second) row.second++;
     hours.set(hour, row);
   }
-  const out: Surge[] = [];
+  const out: Swarm[] = [];
   for (const [t, hours] of byTicker) {
     for (const [hour, row] of hours) {
       if (row.launches < min) continue;
@@ -89,6 +89,6 @@ export function surges(launches: Launched[], from: number, rule: Rule = {}): Sur
       out.push({ ticker: t, hour, launches: row.launches, second: row.second, baseHours, rest, ...against(row.launches, rest, baseHours) });
     }
   }
-  const rank = (s: Surge) => s.times ?? Number.POSITIVE_INFINITY;
+  const rank = (s: Swarm) => s.times ?? Number.POSITIVE_INFINITY;
   return out.sort((a, b) => rank(b) - rank(a) || b.launches - a.launches || b.hour - a.hour);
 }

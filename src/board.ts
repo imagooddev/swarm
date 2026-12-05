@@ -1,16 +1,16 @@
 // What the page shows, built from the launches table in one pass: the
-// surges, each with its ticker's hour-by-hour count so the spike can be
+// swarms, each with its ticker's hour-by-hour count so the spike can be
 // drawn, the launches per hour, and the launchpads. No network.
 
 import type { DatabaseSync } from "node:sqlite";
 import { NO_CREATOR, type Named, named } from "./creators.ts";
 import { mask } from "./mask.ts";
-import { MIN_HISTORY_HOURS, type Launched, type Rule, type Surge, WINDOW_HOURS, against, baseOf, surges, ticker } from "./surge.ts";
+import { MIN_HISTORY_HOURS, type Launched, type Rule, type Swarm, WINDOW_HOURS, against, baseOf, swarms, ticker } from "./swarm.ts";
 
 const HOUR = 3600;
 
-export type SurgeRow = Surge & {
-  /** The ticker as shown: slurs have their vowels starred. `ticker` stays whole, as the key to look the surge up by. */
+export type SwarmRow = Swarm & {
+  /** The ticker as shown: slurs have their vowels starred. `ticker` stays whole, as the key to look the swarm up by. */
   label: string;
   /** The ticker's launches in each hour shown, oldest first, aligned to `Board.hours`. */
   series: number[];
@@ -25,17 +25,17 @@ export type Board = {
   launches: number;
   /** How many hours the board covers at most, and how far back a ticker's usual rate is read. */
   windowHours: number;
-  /** The fewest launches in one hour that count as a surge. */
+  /** The fewest launches in one hour that count as a swarm. */
   min: number;
-  /** And how many times the ticker's own hourly average over the window before it that hour has to be. A name launched steadily all day is a flood, not a surge. */
+  /** And how many times the ticker's own hourly average over the window before it that hour has to be. A name launched steadily all day is a flood, not a swarm. */
   minTimes: number;
   /** Every hour shown, oldest first, with all launches in it. */
   hours: Array<{ hour: number; launches: number }>;
   launchpads: Array<{ launchpad: string; launches: number; second: number; within60s: number }>;
-  /** Surges in the newest `recentHours` hours, newest hour first, biggest first within an hour. */
-  latest: SurgeRow[];
-  /** Each ticker's biggest surge of the hours shown, biggest first. */
-  biggest: SurgeRow[];
+  /** Swarms in the newest `recentHours` hours, newest hour first, biggest first within an hour. */
+  latest: SwarmRow[];
+  /** Each ticker's biggest swarm of the hours shown, biggest first. */
+  biggest: SwarmRow[];
 };
 
 type Opts = Rule & { minTimes?: number };
@@ -49,7 +49,7 @@ function span(db: DatabaseSync): { from: number; to: number } | null {
 /**
  * The hours the board shows: the newest `windowHours` that hold a launch, or
  * all of them while fewer have been collected. Older launches stay stored
- * and are still what a surge inside the window is measured against.
+ * and are still what a swarm inside the window is measured against.
  */
 function shown(s: { from: number; to: number }, windowHours: number) {
   const last = Math.floor(s.to / HOUR) * HOUR;
@@ -73,9 +73,9 @@ export function build(db: DatabaseSync, opts: Opts & { recentHours?: number; top
   const from = Math.max(all0.from, first);
   const to = all0.to;
 
-  const all = surges(launched, all0.from, opts).filter((s) => s.hour >= first && (s.times === null || s.times >= minTimes));
+  const all = swarms(launched, all0.from, opts).filter((s) => s.hour >= first && (s.times === null || s.times >= minTimes));
   const latest = all.filter((s) => s.hour > last - recentHours * HOUR).sort((a, b) => b.hour - a.hour || b.launches - a.launches).slice(0, latestCap);
-  const peak = new Map<string, Surge>();
+  const peak = new Map<string, Swarm>();
   for (const s of all) {
     const held = peak.get(s.ticker);
     if (!held || s.launches > held.launches) peak.set(s.ticker, s);
@@ -95,7 +95,7 @@ export function build(db: DatabaseSync, opts: Opts & { recentHours?: number; top
     const series = t ? wanted.get(t) : undefined;
     if (series) series[i]++;
   }
-  const withSeries = (s: Surge): SurgeRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[], creators: named(creatorsOf(db, s.ticker, s.hour)) });
+  const withSeries = (s: Swarm): SwarmRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[], creators: named(creatorsOf(db, s.ticker, s.hour)) });
 
   const launchpads = db
     .prepare(
@@ -139,7 +139,7 @@ export type LaunchRow = {
   creator: string | null;
 };
 
-/** The coins behind one surge: every launch of `tick` in the 60 minutes starting at `hour`, which need not be on the hour, oldest first. */
+/** The coins behind one swarm: every launch of `tick` in the 60 minutes starting at `hour`, which need not be on the hour, oldest first. */
 export function launchesOf(db: DatabaseSync, tick: string, hour: number): LaunchRow[] {
   const rows = db
     .prepare(
@@ -153,26 +153,26 @@ export function launchesOf(db: DatabaseSync, tick: string, hour: number): Launch
     .map((r) => ({ token: r.token, pool: r.pool, name: mask(r.name), symbol: mask(r.symbol), launchpad: r.launchpad, launchedAt: r.launchedAt, secondPoolAfterS: r.gradAt === null ? null : r.gradAt - r.launchedAt, creator: r.creator === NO_CREATOR ? null : r.creator }));
 }
 
-export type SurgeAt = Surge & {
+export type SwarmAt = Swarm & {
   label: string;
   /** Whether enough had been collected before the hour to judge it. */
   judged: boolean;
-  /** Whether the hour was a surge by the board's rule. */
-  surge: boolean;
+  /** Whether the hour was a swarm by the board's rule. */
+  swarm: boolean;
   /** The ticker's launches in each of the 48 hours ending with this one, oldest first. */
   series: number[];
-  /** Its launches in each minute of the hour: the shape of the surge. */
+  /** Its launches in each minute of the hour: the shape of the swarm. */
   minutes: number[];
   creators: Named | null;
 };
 
 /**
  * One ticker's one hour, set against the window before it: what a link to a
- * surge shows. Read from the stored launches, so it answers for an hour the
+ * swarm shows. Read from the stored launches, so it answers for an hour the
  * board no longer shows, and gives the same figures every time once the
  * hour has ended.
  */
-export function surgeAt(db: DatabaseSync, tick: string, hour: number, opts: Opts = {}): SurgeAt | null {
+export function swarmAt(db: DatabaseSync, tick: string, hour: number, opts: Opts = {}): SwarmAt | null {
   const all = span(db);
   if (!all) return null;
   const windowHours = opts.windowHours ?? WINDOW_HOURS;
@@ -196,8 +196,8 @@ export function surgeAt(db: DatabaseSync, tick: string, hour: number, opts: Opts
   }
   const judged = baseHours !== null;
   const { restPerHour, times } = judged ? against(launches, rest, baseHours) : { restPerHour: 0, times: null };
-  const surge = judged && launches >= (opts.min ?? 15) && (times === null || times >= (opts.minTimes ?? 5));
-  return { ticker: tick, label: mask(tick), hour, launches, second, baseHours: baseHours ?? 0, rest, restPerHour, times, judged, surge, series, minutes, creators: named(creatorsOf(db, tick, hour)) };
+  const swarm = judged && launches >= (opts.min ?? 15) && (times === null || times >= (opts.minTimes ?? 5));
+  return { ticker: tick, label: mask(tick), hour, launches, second, baseHours: baseHours ?? 0, rest, restPerHour, times, judged, swarm, series, minutes, creators: named(creatorsOf(db, tick, hour)) };
 }
 
 export type Replay = {
@@ -205,13 +205,13 @@ export type Replay = {
   hours: number[];
   /** All launches in each of those hours. */
   launches: number[];
-  /** The busiest names: each one's launches hour by hour, and the hours (as indexes) that were surges. */
-  tickers: Array<{ ticker: string; label: string; series: number[]; surges: number[] }>;
+  /** The busiest names: each one's launches hour by hour, and the hours (as indexes) that were swarms. */
+  tickers: Array<{ ticker: string; label: string; series: number[]; swarms: number[] }>;
 };
 
 /**
  * The hours shown, one by one, for the names that were launched `floor`
- * times in one hour, the `cap` busiest of them. Surges are marked by the
+ * times in one hour, the `cap` busiest of them. Swarms are marked by the
  * board's own rule, so the two pages never disagree about what one is.
  */
 export function replay(db: DatabaseSync, opts: Opts & { floor?: number; cap?: number } = {}): Replay | null {
@@ -237,14 +237,14 @@ export function replay(db: DatabaseSync, opts: Opts & { floor?: number; cap?: nu
   }
   const marked = new Map<string, number[]>();
   const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: false }));
-  for (const s of surges(launched, all.from, opts)) {
+  for (const s of swarms(launched, all.from, opts)) {
     if (s.hour < first || (s.times !== null && s.times < minTimes)) continue;
     const list = marked.get(s.ticker) ?? [];
     list.push(index(s.hour));
     marked.set(s.ticker, list);
   }
   const tickers = [...series]
-    .map(([t, s]) => ({ ticker: t, label: mask(t), series: s, surges: (marked.get(t) ?? []).sort((a, b) => a - b), peak: Math.max(...s) }))
+    .map(([t, s]) => ({ ticker: t, label: mask(t), series: s, swarms: (marked.get(t) ?? []).sort((a, b) => a - b), peak: Math.max(...s) }))
     .filter((t) => t.peak >= floor)
     .sort((a, b) => b.peak - a.peak || a.ticker.localeCompare(b.ticker))
     .slice(0, cap)
@@ -268,7 +268,7 @@ export type Live = {
     /** Its launches in each five minutes of the window, oldest first. */
     buckets: number[];
     /** By the board's rule, on the window: `min` launches, and `minTimes` its own hourly average over the days before it. */
-    surge: boolean;
+    swarm: boolean;
   }>;
 };
 
@@ -312,7 +312,7 @@ export function live(db: DatabaseSync, opts: Opts & { floor?: number; cap?: numb
     .map(([t, buckets]) => {
       const total = buckets.reduce((s, v) => s + v, 0);
       const { times } = judged ? against(total, before.get(t) ?? 0, base) : { times: 0 };
-      return { ticker: t, label: mask(t), total, buckets, surge: judged && total >= min && (times === null || times >= minTimes) };
+      return { ticker: t, label: mask(t), total, buckets, swarm: judged && total >= min && (times === null || times >= minTimes) };
     })
     .filter((t) => t.total >= floor)
     .sort((a, b) => b.total - a.total || a.ticker.localeCompare(b.ticker))

@@ -99,7 +99,7 @@ export async function readCreators(db: DatabaseSync, read: ReadAccounts, opts: {
 }
 
 export type Named = {
-  /** The surge's pump.fun coins whose creator was read. */
+  /** The swarm's pump.fun coins whose creator was read. */
   coins: number;
   /** Distinct creator wallets those coins name. */
   wallets: number;

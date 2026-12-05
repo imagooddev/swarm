@@ -1,3 +1,4 @@
+import { drawable, GLYPHS } from "/letters.js";
 // The replay: the hours counted, played back. Each name is a bubble whose
 // area is its launches in the hour showing. Names are other people's words:
 // they are drawn on the canvas or set with textContent, never as markup.
@@ -23,14 +24,14 @@ const clock = (t) => {
 };
 
 const css = getComputedStyle(document.documentElement);
-const COLOR = {
-  ink: css.getPropertyValue("--ink").trim(),
-  paper: css.getPropertyValue("--paper").trim(),
-  soft: css.getPropertyValue("--soft").trim(),
-  bar: css.getPropertyValue("--bar").trim(),
-  accent: css.getPropertyValue("--accent").trim(),
-  calm: "#e2dbca",
+// The canvas cannot read the stylesheet as it draws, so the colours are read here, and again when the mode changes.
+const COLOR = {};
+const readColours = () => {
+  for (const k of ["ink", "paper", "soft", "bar", "accent", "calm"]) COLOR[k] = css.getPropertyValue(`--${k}`).trim();
 };
+readColours();
+addEventListener("themechange", readColours);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", readColours);
 const DISPLAY = css.getPropertyValue("--display").trim();
 const TEXT = css.getPropertyValue("--text").trim();
 
@@ -159,7 +160,7 @@ function draw(live) {
   // Small ones first, so a big bubble's label is never under a neighbour.
   live.sort((a, b) => a.r - b.r);
   for (const b of live) {
-    const hot = live ? b.surge : b.surges.has(hour);
+    const hot = live ? b.swarm : b.swarms.has(hour);
     ctx.beginPath();
     ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
     ctx.fillStyle = hot ? COLOR.accent : b.r < 7 ? COLOR.bar : COLOR.calm;
@@ -228,7 +229,38 @@ function reveal(box) {
  * faster than a row could move.
  */
 let rows = new Map();
+/** The tape across the top: the same names as the list, in the link picture's block letters where they can spell them. */
+function renderTape(items) {
+  $("tape").replaceChildren(
+    ...items.map((it) => {
+      const span = el("span", it.swarm ? "swarming" : "");
+      const text = String(it.label);
+      if (drawable(text)) {
+        const CELL = 2;
+        let d = "";
+        [...text.toUpperCase()].forEach((ch, i) => {
+          GLYPHS[ch].split(" ").forEach((cells, r) => {
+            for (let k = 0; k < 5; k++) if (cells[k] === "#") d += `M${(i * 6 + k) * CELL} ${r * CELL}h${CELL}v${CELL}h-${CELL}z`;
+          });
+        });
+        const NS = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(NS, "svg");
+        svg.setAttribute("width", String((text.length * 6 - 1) * CELL));
+        svg.setAttribute("height", String(7 * CELL));
+        svg.setAttribute("shape-rendering", "crispEdges");
+        const path = document.createElementNS(NS, "path");
+        path.setAttribute("d", d);
+        svg.appendChild(path);
+        span.appendChild(svg);
+      } else span.append(text);
+      span.appendChild(el("b", "", n(it.count)));
+      return span;
+    }),
+  );
+}
+
 function renderTop(items, empty) {
+  renderTape(items);
   const list = $("top");
   if (!items.length) {
     rows = new Map();
@@ -251,7 +283,7 @@ function renderTop(items, empty) {
     }
     const btn = li.firstChild;
     const [place, who, num] = btn.children;
-    btn.className = it.surge ? "surging" : "";
+    btn.className = it.swarm ? "swarming" : "";
     place.textContent = String(i + 1);
     who.replaceChildren(it.label);
     if (it.note) who.appendChild(el("span", "fresh", it.note));
@@ -291,8 +323,8 @@ function describe(hour) {
   shown = hour;
   const at = data.hours[hour];
   $("clock").textContent = `${day(at)}, ${clock(at)} UTC`;
-  const surging = bubbles.filter((b) => b.surges.has(hour)).length;
-  $("sub").textContent = `${n(data.launches[hour])} launches this hour${surging ? `, ${surging} ${surging === 1 ? "name" : "names"} surging` : ""}`;
+  const swarming = bubbles.filter((b) => b.swarms.has(hour)).length;
+  $("sub").textContent = `${n(data.launches[hour])} launches this hour${swarming ? `, ${swarming} ${swarming === 1 ? "name" : "names"} swarming` : ""}`;
   $("scrub").value = String(hour);
   $("scrub").setAttribute("aria-valuetext", `${day(at)} ${clock(at)} UTC`);
   const rects = $("strip").querySelectorAll("rect");
@@ -303,7 +335,7 @@ function describe(hour) {
     .sort((a, b) => of(b) - of(a))
     .slice(0, 8);
   renderTop(
-    top.map((b) => ({ key: b.ticker, label: b.label, count: of(b), surge: b.surges.has(hour), pick: () => pick(b) })),
+    top.map((b) => ({ key: b.ticker, label: b.label, count: of(b), swarm: b.swarms.has(hour), pick: () => pick(b) })),
     "No name was launched more than a handful of times this hour.",
   );
 }
@@ -342,9 +374,10 @@ function liveWords() {
     $("sub").textContent = liveFailed ? "This page tries again every minute." : "";
     return;
   }
-  const surging = liveData.tickers.filter((k) => k.surge).length;
-  $("clock").textContent = `Live: the 60 minutes to ${clock(liveData.to)} UTC`;
-  $("sub").textContent = `${n(liveData.launches)} launches${surging ? `, ${surging} ${surging === 1 ? "name" : "names"} surging` : ""}. Newest launch counted: ${ago(Date.now() / 1000 - liveData.to)}.`;
+  const swarming = liveData.tickers.filter((k) => k.swarm).length;
+  $("clock").textContent = `Live: ${n(liveData.launches)} coins launched in the last hour`;
+  // "Refreshed" is the collector's last read, not the newest coin's age: a listing runs a few minutes behind the chain.
+  $("sub").textContent = `${swarming ? `${swarming} ${swarming === 1 ? "name" : "names"} swarming` : "No names swarming"}. Refreshed ${ago(Date.now() / 1000 - (liveData.readAt ?? liveData.to))}.`;
 }
 
 function describeLive() {
@@ -357,7 +390,7 @@ function describeLive() {
         key: k.ticker,
         label: k.label,
         count: k.total,
-        surge: k.surge,
+        swarm: k.swarm,
         // Under the name, so the counts stay in one column.
         note: fresh ? `${n(fresh)} in the last 5 minutes` : "",
         pick: () => {
@@ -404,8 +437,10 @@ async function loadLive() {
   try {
     const res = await fetch("/api/live");
     if (!res.ok) throw new Error(String(res.status));
-    const l = (await res.json()).live;
+    const answer = await res.json();
+    const l = answer.live;
     if (!l) throw new Error("empty");
+    l.readAt = answer.readAt;
     liveFailed = false;
     takeLive(l);
   } catch {
@@ -420,9 +455,9 @@ async function pickLive(b) {
   const box = $("detail");
   reveal(box);
   const wait = el("p", "", "Reading the coins.");
-  box.replaceChildren(el("h3", "", b.label), el("p", "", `${n(b.total)} launched in the 60 minutes to ${clock(to)} UTC${b.surge ? ", a surge" : ""}.`), wait);
+  box.replaceChildren(el("h3", "", b.label), el("p", "", `${n(b.total)} launched in the 60 minutes to ${clock(to)} UTC${b.swarm ? ", a swarm" : ""}.`), wait);
   try {
-    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(b.ticker)}&hour=${from}`);
+    const res = await fetch(`/api/swarm?ticker=${encodeURIComponent(b.ticker)}&hour=${from}`);
     if (!res.ok) throw new Error(String(res.status));
     const { launches } = await res.json();
     if (picked !== b || !live) return;
@@ -436,9 +471,9 @@ async function pickLive(b) {
 }
 
 const HINTS = {
-  live: "Each bubble is one name. Its size is every coin launched under it in the last 60 minutes counted. Orange is a surge. A ring means it just grew.",
-  hour: "Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a surge.",
-  total: "Each bubble is one name. Its size is every coin launched under it so far. Orange is a surge this hour.",
+  live: "Each bubble is one name. Its size is every coin launched under it in the last 60 minutes counted. Orange is a swarm. A ring means it just grew.",
+  hour: "Each bubble is one name. Its size is how many coins launched under it this hour. Orange is a swarm.",
+  total: "Each bubble is one name. Its size is every coin launched under it so far. Orange is a swarm this hour.",
 };
 const HEADS = { live: "Biggest in the last hour", hour: "Biggest this hour", total: "Biggest so far" };
 
@@ -479,13 +514,13 @@ async function pick(b) {
   reveal(box);
   const count = b.series[hour];
   const head = el("h3", "", b.label);
-  const line = el("p", "", count ? `${n(count)} launched in the hour from ${clock(at)} UTC on ${day(at)}${b.surges.has(hour) ? ", a surge" : ""}.` : `None launched in the hour from ${clock(at)} UTC on ${day(at)}.`);
+  const line = el("p", "", count ? `${n(count)} launched in the hour from ${clock(at)} UTC on ${day(at)}${b.swarms.has(hour) ? ", a swarm" : ""}.` : `None launched in the hour from ${clock(at)} UTC on ${day(at)}.`);
   box.replaceChildren(head, line);
   if (!count) return;
   const wait = el("p", "", "Reading the coins.");
   box.appendChild(wait);
   try {
-    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(b.ticker)}&hour=${at}`);
+    const res = await fetch(`/api/swarm?ticker=${encodeURIComponent(b.ticker)}&hour=${at}`);
     if (!res.ok) throw new Error(String(res.status));
     const { launches } = await res.json();
     if (picked !== b || Math.round(t) !== hour) return;
@@ -586,17 +621,17 @@ async function start() {
     const turn = i * 2.39996;
     const far = Math.sqrt(i + 0.5) / Math.sqrt(data.tickers.length);
     let sum = 0;
-    return { ...k, cum: k.series.map((v) => (sum += v)), surges: new Set(k.surges), x: W / 2 + Math.cos(turn) * far * W * 0.45, y: H / 2 + Math.sin(turn) * far * H * 0.45, vx: 0, vy: 0, r: 0, v: 0 };
+    return { ...k, cum: k.series.map((v) => (sum += v)), swarms: new Set(k.swarms), x: W / 2 + Math.cos(turn) * far * W * 0.45, y: H / 2 + Math.sin(turn) * far * H * 0.45, vx: 0, vy: 0, r: 0, v: 0 };
   });
   size();
   strip();
   const scrub = $("scrub");
   scrub.max = String(data.hours.length - 1);
-  // Opens on the busiest surge hour when nothing is to move by itself; otherwise plays from the start.
+  // Opens on the busiest swarm hour when nothing is to move by itself; otherwise plays from the start.
   if (still) {
     let best = 0;
     let most = 0;
-    for (const b of bubbles) for (const i of b.surges) if (b.series[i] > most) [most, best] = [b.series[i], i];
+    for (const b of bubbles) for (const i of b.swarms) if (b.series[i] > most) [most, best] = [b.series[i], i];
     t = best;
   }
   scrub.addEventListener("input", () => {

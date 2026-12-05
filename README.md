@@ -6,20 +6,20 @@ When something catches attention, the same ticker gets launched dozens of times 
 
 Live: https://swarm.fly.dev
 
-![The live view: every name launched in the last 60 minutes as a bubble, surges in orange](docs/live.png)
+![The live view: every name launched in the last 60 minutes as a bubble, swarms in orange](docs/live.png)
 
 Built from 1 December 2026 for the Long Tail hackathon (CoinGecko API x Superteam), Analytics track.
 
 ## What it shows
 
-- **Live.** The last 60 minutes of launches, one bubble per name, sized by how many coins launched under it. Orange is a surge. Read from CoinGecko every 5 minutes.
+- **Live.** The last 60 minutes of launches, one bubble per name, sized by how many coins launched under it. Orange is a swarm. Read from CoinGecko every 5 minutes.
 - **This hour and Running total.** The same view played back hour by hour over the last 7 days, with a scrubber.
-- **Latest surges and Biggest surges.** Each surge with its count, how many times its own usual rate it was, how many of its coins graduated, and how many creator wallets are behind it. Open a row for every coin in it, each with its full address.
-- **A link to any surge.** Every surge has its own address (`/surge?t=TICKER&h=HOUR`) that opens the board on that hour's record, with a title and a picture of the hour, minute by minute, for wherever the link is posted. It keeps working after the surge has left the board.
-- **Every launch, hour by hour.** The whole launch count, so a surge can be read against how busy the hour was.
+- **Latest swarms and Biggest swarms.** Each swarm with its count, how many times its own usual rate it was, how many of its coins graduated, and how many creator wallets are behind it. Open a row for every coin in it, each with its full address.
+- **A link to any swarm.** Every swarm has its own address (`/swarm?t=TICKER&h=HOUR`) that opens the board on that hour's record, with a title and a picture of the hour, minute by minute, for wherever the link is posted. It keeps working after the swarm has left the board.
+- **Every launch, hour by hour.** The whole launch count, so a swarm can be read against how busy the hour was.
 - **By launchpad.** Launches, the share that graduated, and the share that graduated within 60 seconds of launch.
 
-![Latest surges, with the count, the times-usual figure and the creator wallets](docs/surges.png)
+![Latest swarms, with the count, the times-usual figure and the creator wallets](docs/swarms.png)
 
 ![By launchpad: launches, graduated, and graduated within 60 seconds](docs/launchpads.png)
 
@@ -28,15 +28,15 @@ On 5 December 2026 at 06:46 UTC the hosted board had counted 189,790 launches si
 ## How it is counted
 
 - **A launch** is a token's first pool on a launchpad: pump.fun, Meteora DBC, StonkFun, Raydium LaunchLab, LetsBonk, Bags, Moonshot or Moonit.
-- **A surge** is one ticker launched 15 or more times in one hour (UTC), and at least 5 times its own hourly average over the 7 days before. A name that is launched steadily all day is left out. `$buffett` and `Buffett` are one ticker.
-- **Only the days before count.** A surge's figures are settled when its hour ends and do not move afterwards, so a link to it says the same thing next week. An hour with fewer than 12 hours collected behind it is not judged.
-- **The board shows the last 7 days.** Older launches stay stored: they are what newer surges are measured against, and what an old link opens.
+- **A swarm** is one ticker launched 15 or more times in one hour (UTC), and at least 5 times its own hourly average over the 7 days before. A name that is launched steadily all day is left out. `$buffett` and `Buffett` are one ticker.
+- **Only the days before count.** A swarm's figures are settled when its hour ends and do not move afterwards, so a link to it says the same thing next week. An hour with fewer than 12 hours collected behind it is not judged.
+- **The board shows the last 7 days.** Older launches stay stored: they are what newer swarms are measured against, and what an old link opens.
 - **Graduated** means the coin has a pool on an exchange outside the launchpads, created after its launch.
 - **Creator wallets** are read from Solana (below).
 
 Dead coins are counted like the rest. No price is shown anywhere, because a price on a launch curve is whatever the last buy printed. Names that are slurs are shown with their vowels starred.
 
-The surge rule is 94 lines with no model in it: `src/surge.ts`. Seven days was chosen on the data: on 83 hours of launches (5 December 2026) a 1-day window let a long surge become its own "usual" and dropped its later hours, while 3 days found the same surges as the whole period.
+The swarm rule is 94 lines with no model in it: `src/swarm.ts`. Seven days was chosen on the data: on 83 hours of launches (5 December 2026) a 1-day window let a long swarm become its own "usual" and dropped its later hours, while 3 days found the same swarms as the whole period.
 
 ## How CoinGecko API is used
 
@@ -66,7 +66,7 @@ CoinGecko says which coins launched. Solana says whose they are.
 
 A pump.fun coin's launch pool is its bonding curve account, and that account stores a creator wallet. The board reads those accounts straight from a Solana RPC with `getMultipleAccounts`, 100 coins a call, and decodes the creator from the account data (`src/creators.ts`). No indexer is involved, and any Solana RPC works.
 
-That turns a count into a finding. A surge of 31 launches reads very differently when all 31 name one creator wallet than when they name 25.
+That turns a count into a finding. A swarm of 31 launches reads very differently when all 31 name one creator wallet than when they name 25.
 
 The stored creator is the wallet the launcher named in the create instruction, which is not always the wallet that signed and paid: of 8 coins traced to their first transaction on 4 December 2026, 3 named the signer and 5 named another wallet. So the board says a coin "names" a wallet and never "launched by". Other launchpads keep this elsewhere and are not read.
 
@@ -83,7 +83,7 @@ The quickest look is the hosted board at https://swarm.fly.dev. No launch data s
 node --env-file=.env src/start.ts
 ```
 
-Then open http://localhost:8787. The live view fills within minutes, and surges appear once 12 hours are in, because a surge is measured against what the name did before. `COLLECT=off` serves what is already in `data/` without collecting, and `DATA_DIR` points the board at another folder.
+Then open http://localhost:8787. The live view fills within minutes, and swarms appear once 12 hours are in, because a swarm is measured against what the name did before. `COLLECT=off` serves what is already in `data/` without collecting, and `DATA_DIR` points the board at another folder.
 
 **Tests:**
 
@@ -95,10 +95,10 @@ npm test
 
 - `collector/collect.mjs` writes each pool once to `data/pools-YYYY-MM-DD.jsonl`.
 - `src/db.ts` loads those files into SQLite (`node:sqlite`) and derives the launches.
-- `src/surge.ts` finds the surges, `src/board.ts` builds the board, the replay, the live view and the record of one surge.
+- `src/swarm.ts` finds the swarms, `src/board.ts` builds the board, the replay, the live view and the record of one swarm.
 - `src/share.ts` writes the title and description a posted link shows, and `src/png.ts` draws its picture straight into a PNG, block letters included, with no font file and no image library.
 - `src/creators.ts` reads the creator wallets from Solana.
-- `src/server.ts` serves the page, the link pictures (`/og.png`) and four JSON routes (`/api/board`, `/api/live`, `/api/replay`, `/api/surge`), rebuilding on a worker thread every 2 minutes.
+- `src/server.ts` serves the page, the link pictures (`/og.png`) and four JSON routes (`/api/board`, `/api/live`, `/api/replay`, `/api/swarm`), rebuilding on a worker thread every 2 minutes.
 - `web/` is plain HTML, CSS and JavaScript, with the bubbles drawn on a canvas.
 
 Node runs the TypeScript as it is, so there is no build step and no dependency to audit. The hosted board is one small machine on Fly.io with a volume (`Dockerfile`, `fly.toml`).

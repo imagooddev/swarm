@@ -34,7 +34,7 @@ const ago = (seconds) => {
   return h < 36 ? `${h} hours ago` : `${Math.round(h / 24)} days ago`;
 };
 
-/** The ticker's launches in every hour counted, with the surge hour picked out. */
+/** The ticker's launches in every hour counted, with the swarm hour picked out. */
 function spark(row, hours) {
   const peak = hours.findIndex((h) => h.hour === row.hour);
   const top = Math.max(...row.series, 1);
@@ -94,16 +94,16 @@ function copyButton(text, what, label = "Copy") {
 async function openCoins(row, box) {
   box.replaceChildren(el("p", "", "Reading the coins."));
   try {
-    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(row.ticker)}&hour=${row.hour}`);
+    const res = await fetch(`/api/swarm?ticker=${encodeURIComponent(row.ticker)}&hour=${row.hour}`);
     if (!res.ok) throw new Error(String(res.status));
     const { launches, creators } = await res.json();
     box.replaceChildren(el("p", "", `${n(launches.length)} coins launched as ${row.label} between ${clock(row.hour)} and ${clock(row.hour + 3600)} UTC on ${day(row.hour)}, oldest first.`));
-    // A link that opens the board on this one surge, for as long as its launches are stored.
+    // A link that opens the board on this one swarm, for as long as its launches are stored.
     const share = el("p", "share");
-    const to = `${location.origin}/surge?t=${encodeURIComponent(row.ticker)}&h=${row.hour}`;
-    const link = el("a", "", "Link to this surge");
+    const to = `${location.origin}/swarm?t=${encodeURIComponent(row.ticker)}&h=${row.hour}`;
+    const link = el("a", "", "Link to this swarm");
     link.href = to;
-    share.append(link, copyButton(to, "a link to this surge", "Copy link"));
+    share.append(link, copyButton(to, "a link to this swarm", "Copy link"));
     box.appendChild(share);
     if (creators?.most.length) {
       box.appendChild(el("p", "", "Named as creator on more than one of these, read from each coin's launch account on Solana:"));
@@ -133,8 +133,8 @@ async function openCoins(row, box) {
   }
 }
 
-function surgeRow(row, hours, id) {
-  const wrap = el("div", "surge");
+function swarmRow(row, hours, id) {
+  const wrap = el("div", "swarm");
   const b = el("button");
   b.type = "button";
   b.setAttribute("aria-expanded", "false");
@@ -181,7 +181,7 @@ function fill(target, rows, hours, empty) {
   if (target.dataset.key === key) return;
   target.dataset.key = key;
   if (!rows.length) return target.replaceChildren(el("p", "empty", empty));
-  const els = rows.map((r, i) => surgeRow(r, hours, `${target.id}-${i}`));
+  const els = rows.map((r, i) => swarmRow(r, hours, `${target.id}-${i}`));
   target.replaceChildren(...els);
   if (rows.length <= SHOWN) return;
   // The first few, and a button for the rest. Whether it is open outlives a refresh.
@@ -286,12 +286,12 @@ async function load() {
     const since = board.hours[Math.max(0, board.hours.length - 12)].hour;
     $("latest-note").textContent = `Since ${clock(since)} UTC on ${day(since)}. Open a row for the coins behind it.`;
     fill($("latest"), board.latest, board.hours, `No ticker was launched ${board.min} times in one hour since ${clock(since)} UTC on ${day(since)}.`);
-    fill($("biggest"), board.biggest, board.hours, "No surge has been counted yet.");
+    fill($("biggest"), board.biggest, board.hours, "No swarm has been counted yet.");
     hoursChart(board.hours);
     pads(board.launchpads);
   } catch {
     $("facts").textContent = "The count could not be read. This page tries again every minute.";
-    if ($("latest").querySelector(".skeleton")) $("latest").replaceChildren(el("p", "failed", "The surges could not be read."));
+    if ($("latest").querySelector(".skeleton")) $("latest").replaceChildren(el("p", "failed", "The swarms could not be read."));
   }
 }
 
@@ -315,21 +315,21 @@ if (how && "IntersectionObserver" in window && !matchMedia("(prefers-reduced-mot
 }
 
 /**
- * A link to one surge opens here: that hour's count above the live view,
- * read from the stored launches, so it shows for a surge the board itself
+ * A link to one swarm opens here: that hour's count above the live view,
+ * read from the stored launches, so it shows for a swarm the board itself
  * no longer lists.
  */
 async function shared() {
-  if (location.pathname !== "/surge") return;
+  if (location.pathname !== "/swarm") return;
   const q = new URLSearchParams(location.search);
   const box = $("shared");
   box.hidden = false;
-  const now = el("a", "", "See what is surging now");
+  const now = el("a", "", "See what is swarming now");
   now.href = "/";
-  const fail = (text) => box.replaceChildren(el("h2", "", "A shared surge"), el("p", "", text), el("p", "", now));
-  box.replaceChildren(el("p", "", "Reading the surge."));
+  const fail = (text) => box.replaceChildren(el("h2", "", "A shared swarm"), el("p", "", text), el("p", "", now));
+  box.replaceChildren(el("p", "", "Reading the swarm."));
   try {
-    const res = await fetch(`/api/surge?ticker=${encodeURIComponent(q.get("t") ?? "")}&hour=${encodeURIComponent(q.get("h") ?? "")}`);
+    const res = await fetch(`/api/swarm?ticker=${encodeURIComponent(q.get("t") ?? "")}&hour=${encodeURIComponent(q.get("h") ?? "")}`);
     if (!res.ok) return fail("This link does not name a ticker and an hour.");
     const { stats } = await res.json();
     if (!stats || !stats.launches) return fail("No coin was launched under that name in that hour, or its launches are no longer stored.");
@@ -338,17 +338,37 @@ async function shared() {
     const say = el("p", "lede");
     say.textContent = `${n(stats.launches)} ${stats.launches === 1 ? "launch" : "launches"} on Solana's launchpads between ${clock(stats.hour)} and ${clock(end)} UTC on ${day(stats.hour)}${open ? ", so far. The hour is still being counted." : `, ${ago(Date.now() / 1000 - end)}.`}`;
     const hours = stats.series.map((_, i) => ({ hour: stats.hour - (stats.series.length - 1 - i) * 3600 }));
-    const row = surgeRow(stats, hours, "shared-coins");
+    const row = swarmRow(stats, hours, "shared-coins");
     const kids = [el("h2", "", stats.label), say];
-    if (stats.judged && !stats.surge) kids.push(el("p", "", "By the board's rule this hour was not a surge: it was too few launches, or too close to the name's usual."));
+    if (stats.judged && !stats.swarm) kids.push(el("p", "", "By the board's rule this hour was not a swarm: it was too few launches, or too close to the name's usual."));
     kids.push(el("p", "", now), row);
     box.replaceChildren(...kids);
     row.querySelector("button").click();
   } catch {
-    fail("The surge could not be read. Load the page again in a minute.");
+    fail("The swarm could not be read. Load the page again in a minute.");
   }
 }
 
 shared();
 load();
 setInterval(load, 60_000);
+
+// The mode switch: the visitor's own setting until they choose, then their choice, kept.
+{
+  const button = $("theme");
+  const dark = matchMedia("(prefers-color-scheme: dark)");
+  const now = () => document.documentElement.dataset.theme || (dark.matches ? "dark" : "light");
+  const label = () => (button.textContent = now() === "dark" ? "Light mode" : "Dark mode");
+  button.hidden = false;
+  label();
+  dark.addEventListener("change", label);
+  button.addEventListener("click", () => {
+    const next = now() === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    try {
+      localStorage.setItem("theme", next);
+    } catch {}
+    label();
+    dispatchEvent(new Event("themechange"));
+  });
+}

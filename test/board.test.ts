@@ -3,11 +3,11 @@ import { test } from "node:test";
 import { mkdtempSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { build, launchesOf, live, replay, surgeAt } from "../src/board.ts";
+import { build, launchesOf, live, replay, swarmAt } from "../src/board.ts";
 import { deriveFresh, deriveLaunches, loadPools, open } from "../src/db.ts";
 import { mask } from "../src/mask.ts";
 import { bars, drawable } from "../src/png.ts";
-import { head, surgeWords } from "../src/share.ts";
+import { head, swarmWords } from "../src/share.ts";
 
 const HOUR = 3600;
 const T0 = 500_000 * HOUR;
@@ -26,7 +26,7 @@ function seeded() {
       ins.run(`token${n}`, `${symbol} coin`, symbol, launchpad, at, `pool${n}`, i < second ? `grad${n}` : null, i < second ? at + 30 : null);
     }
   };
-  // 32 hours, the first 12 a quiet lead. OLD spikes early, NEW spikes in the newest hour, DRIP never surges.
+  // 32 hours, the first 12 a quiet lead. OLD spikes early, NEW spikes in the newest hour, DRIP never swarms.
   add("OLD", 2, 40, 5);
   add("old", 3, 16);
   add("$NEW", 19, 22, 2, "meteora-dbc");
@@ -53,7 +53,7 @@ test("the board counts every launch, hour by hour and by launchpad", () => {
   ]);
 });
 
-test("latest holds only recent surges; biggest holds each ticker once, at its biggest hour", () => {
+test("latest holds only recent swarms; biggest holds each ticker once, at its biggest hour", () => {
   const b = build(seeded());
   assert.ok(b);
   assert.deepEqual(b.latest.map((s) => [s.ticker, s.launches]), [["NEW", 22]]);
@@ -67,7 +67,7 @@ test("latest holds only recent surges; biggest holds each ticker once, at its bi
   assert.equal(old.series.reduce((s, n) => s + n, 0), 56);
 });
 
-test("the coins behind a surge come back whole, with how soon each got a second pool", () => {
+test("the coins behind a swarm come back whole, with how soon each got a second pool", () => {
   const db = seeded();
   const rows = launchesOf(db, "NEW", H(19));
   assert.equal(rows.length, 22);
@@ -83,7 +83,7 @@ test("a slur in a name is shown with its vowels starred, and ordinary names are 
   assert.equal(mask(null), null);
 });
 
-test("the replay carries the busy names hour by hour and marks surges by the board's rule", () => {
+test("the replay carries the busy names hour by hour and marks swarms by the board's rule", () => {
   assert.equal(replay(open(":memory:")), null);
   const r = replay(seeded());
   assert.ok(r);
@@ -94,9 +94,9 @@ test("the replay carries the busy names hour by hour and marks surges by the boa
   const [old, fresh, flood] = r.tickers;
   assert.deepEqual(old.series.slice(14, 16), [40, 16]);
   // The second hour is measured against 15 hours that hold the first one's 40: six times its usual.
-  assert.deepEqual(old.surges, [14, 15]);
-  assert.deepEqual(fresh.surges, [31]);
-  assert.deepEqual(flood.surges, []);
+  assert.deepEqual(old.swarms, [14, 15]);
+  assert.deepEqual(fresh.swarms, [31]);
+  assert.deepEqual(flood.swarms, []);
   assert.ok(flood.series.every((v) => v === 20));
 });
 
@@ -110,7 +110,7 @@ test("the live window is the 60 minutes up to the newest launch, in five-minute 
   assert.equal(l.from, l.to - HOUR + 1);
   // Hour 19 whole (22 NEW, 1 DRIP, 20 FLOOD) and nothing of hour 18: its launches all fall in its first 20 seconds.
   assert.equal(l.launches, 43);
-  assert.deepEqual(l.tickers.map((t) => [t.ticker, t.total, t.surge]), [
+  assert.deepEqual(l.tickers.map((t) => [t.ticker, t.total, t.swarm]), [
     ["NEW", 22, true],
     ["FLOOD", 20, false],
   ]);
@@ -149,9 +149,9 @@ test("a name written for a web page is shown as plain text", () => {
   assert.equal(mask("A&B"), "A&B");
 });
 
-test("the board shows a rolling window, and measures a surge against the window before it", () => {
+test("the board shows a rolling window, and measures a swarm against the window before it", () => {
   const db = seeded();
-  // Ten hours shown: hours 10 to 19. OLD's surges are older than that and gone from the board.
+  // Ten hours shown: hours 10 to 19. OLD's swarms are older than that and gone from the board.
   const b = build(db, { windowHours: 10, minHistoryHours: 5 });
   assert.ok(b);
   assert.equal(b.windowHours, 10);
@@ -166,34 +166,34 @@ test("the board shows a rolling window, and measures a surge against the window 
   assert.deepEqual(r?.tickers.map((t) => t.ticker), ["NEW", "FLOOD"]);
 });
 
-test("one surge read on its own gives the board's figures, and the same ones after later launches", () => {
+test("one swarm read on its own gives the board's figures, and the same ones after later launches", () => {
   const db = seeded();
   const b = build(db);
   const onBoard = b?.biggest.find((s) => s.ticker === "OLD");
-  const before = surgeAt(db, "OLD", H(3));
+  const before = swarmAt(db, "OLD", H(3));
   assert.ok(before);
   // 16 launches against the 40 of the hour before, spread over the 15 hours collected by then.
   assert.equal(before.launches, 16);
   assert.equal(before.rest, 40);
   assert.equal(before.baseHours, 15);
   assert.equal(before.times, 6);
-  assert.equal(before.surge, true);
+  assert.equal(before.swarm, true);
   assert.equal(before.series.length, 48);
   assert.deepEqual(before.series.slice(-3), [0, 40, 16]);
   // The fixture launches one coin a second from the top of the hour.
   assert.deepEqual(before.minutes.slice(0, 2), [16, 0]);
   assert.equal(before.minutes.length, 60);
-  const first = surgeAt(db, "OLD", H(2));
-  assert.deepEqual([first?.launches, first?.second, first?.times, first?.surge], [40, 5, null, true]);
+  const first = swarmAt(db, "OLD", H(2));
+  assert.deepEqual([first?.launches, first?.second, first?.times, first?.swarm], [40, 5, null, true]);
   assert.deepEqual([onBoard?.launches, onBoard?.times, onBoard?.baseHours], [first?.launches, first?.times, first?.baseHours]);
   // A day on, OLD is launched 500 more times. What its old hour was does not move.
   const ins = db.prepare("INSERT INTO launches (token, name, symbol, launchpad, launched_at, curve_pool) VALUES (?,?,?,?,?,?)");
   for (let i = 0; i < 500; i++) ins.run(`later${i}`, "OLD again", "OLD", "pump-fun", H(40) + i, `laterpool${i}`);
-  const after = surgeAt(db, "OLD", H(3));
+  const after = swarmAt(db, "OLD", H(3));
   assert.deepEqual([after?.launches, after?.rest, after?.baseHours, after?.times], [16, 40, 15, 6]);
   // An hour with too little collected behind it is not judged, and one nobody launched in is empty.
-  assert.deepEqual([surgeAt(db, "FLOOD", H(-LEAD + 2))?.judged, surgeAt(db, "FLOOD", H(-LEAD + 2))?.surge], [false, false]);
-  assert.equal(surgeAt(db, "NOBODY", H(3))?.launches, 0);
+  assert.deepEqual([swarmAt(db, "FLOOD", H(-LEAD + 2))?.judged, swarmAt(db, "FLOOD", H(-LEAD + 2))?.swarm], [false, false]);
+  assert.equal(swarmAt(db, "NOBODY", H(3))?.launches, 0);
 });
 
 test("a link's picture is a PNG of the right size, and its words escape whatever the ticker holds", () => {
@@ -207,14 +207,14 @@ test("a link's picture is a PNG of the right size, and its words escape whatever
   assert.ok(!worded.equals(png));
   assert.deepEqual([drawable("B*GC**N"), drawable("old-1"), drawable("狗"), drawable("")], [true, true, false, false]);
   const db = seeded();
-  const s = surgeAt(db, "OLD", H(2));
+  const s = swarmAt(db, "OLD", H(2));
   assert.ok(s);
-  const done = surgeWords(s, H(2) + 2 * HOUR);
+  const done = swarmWords(s, H(2) + 2 * HOUR);
   assert.equal(done.title, "OLD: 40 launches in one hour");
   assert.match(done.description, /^OLD was launched 40 times on Solana's launchpads, \d\d:00 to \d\d:00 UTC on \d+ \w+ \d{4}\.$/);
   // Half way through the hour the count is not final, and the words say so.
-  assert.equal(surgeWords(s, H(2) + 1800).title, "OLD: 40 launches in one hour, so far");
-  const html = head({ title: '"><script>x</script>', description: "a & b", url: "https://board.test/surge?t=A%26B&h=1", image: "https://board.test/og.png" });
+  assert.equal(swarmWords(s, H(2) + 1800).title, "OLD: 40 launches in one hour, so far");
+  const html = head({ title: '"><script>x</script>', description: "a & b", url: "https://board.test/swarm?t=A%26B&h=1", image: "https://board.test/og.png" });
   assert.ok(!html.includes("<script>"));
   assert.ok(html.includes("&quot;&gt;&lt;script&gt;"));
   assert.ok(html.includes('content="a &amp; b"'));

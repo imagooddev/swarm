@@ -1,7 +1,7 @@
 // What a link to the board says when it is posted somewhere: the title, the
 // sentence under it and the picture, written into the page's head, because
 // the places that draw a preview read the head and run no script.
-import type { SurgeAt } from "./board.ts";
+import type { SwarmAt } from "./board.ts";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const two = (v: number) => String(v).padStart(2, "0");
@@ -17,7 +17,7 @@ export const HOME: Omit<Meta, "url" | "image"> = {
 };
 
 /** The words for one ticker's one hour. Its count is the newest read, so the title says "so far" until the hour has ended. */
-export function surgeWords(s: SurgeAt, now: number): Omit<Meta, "url" | "image"> {
+export function swarmWords(s: SwarmAt, now: number): Omit<Meta, "url" | "image"> {
   const d = new Date(s.hour * 1000);
   const end = new Date((s.hour + 3600) * 1000);
   const open = now < s.hour + 3600;

@@ -5,7 +5,22 @@
 import { parentPort } from "node:worker_threads";
 import { build, live, replay } from "./board.ts";
 import { readCreators, rpcFromEnv } from "./creators.ts";
-import { deriveFresh, loadPools, open } from "./db.ts";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { DATA_DIR, deriveFresh, loadPools, open } from "./db.ts";
+
+/** When the collector last finished a read that worked, from its own log; null when it has none. */
+function lastRead(): number | null {
+  try {
+    const lines = readFileSync(join(DATA_DIR, "sweeps.jsonl"), "utf8").trimEnd().split("\n");
+    for (let i = lines.length - 1; i >= 0 && i > lines.length - 20; i--) {
+      const s = JSON.parse(lines[i]) as { at?: string; ok?: boolean };
+      const at = s.ok && s.at ? Date.parse(s.at) : NaN;
+      if (Number.isFinite(at)) return Math.floor(at / 1000);
+    }
+  } catch {}
+  return null;
+}
 
 const db = open();
 loadPools(db);
@@ -35,9 +50,9 @@ parentPort?.postMessage({
   ready: board !== null,
   boardJson: JSON.stringify({ builtAt, board }),
   replayJson: JSON.stringify({ replay: replay(db) }),
-  liveJson: JSON.stringify({ builtAt, live: live(db) }),
+  liveJson: JSON.stringify({ builtAt, readAt: lastRead(), live: live(db) }),
   launches: board?.launches ?? 0,
-  surges: board?.latest.length ?? 0,
+  swarms: board?.latest.length ?? 0,
   creatorsRead,
 });
 db.close();
