@@ -1,27 +1,108 @@
 # Surge board
 
-Which tickers are flooding Solana's launchpads right now: one name launched many times inside an hour, measured against its own rate over the rest of the period. Every launch is counted, dead ones included, and no price is shown, because a price on a bonding curve is one buy's print.
+Which names are flooding Solana's launchpads right now.
 
-Status: foundation. Built from 1 December 2026 for the Long Tail hackathon.
+When something catches attention, the same ticker gets launched dozens of times inside an hour: sometimes by a crowd, sometimes by one wallet. The Surge board counts every launch on eight Solana launchpads, finds the hours where one ticker ran far above its own usual rate, and shows who is behind them.
 
-## Setup
+Live: https://surge-board.fly.dev
 
-Needs Node 24 or later. There is nothing to install.
+![The live view: every name launched in the last 60 minutes as a bubble, surges in orange](docs/live.png)
 
-1. Copy `.env.example` to `.env` and add a CoinGecko API key (Analyst plan or above).
-2. Run the tests: `npm test`
-3. Collect launches with `node --env-file=.env collector/collect.mjs`, then print the surges with `node src/surges.ts`.
+Built from 1 December 2026 for the Long Tail hackathon (CoinGecko API x Superteam), Analytics track.
+
+## What it shows
+
+- **Live.** The last 60 minutes of launches, one bubble per name, sized by how many coins launched under it. Orange is a surge. Read from CoinGecko every 5 minutes.
+- **This hour and Running total.** The same view played back hour by hour over everything collected, with a scrubber.
+- **Latest surges and Biggest surges.** Each surge with its count, how many times its own usual rate it was, how many of its coins graduated, and how many creator wallets are behind it. Open a row for every coin in it, each with its full address.
+- **Every launch, hour by hour.** The whole launch count, so a surge can be read against how busy the hour was.
+- **By launchpad.** Launches, the share that graduated, and the share that graduated within 60 seconds of launch.
+
+![Latest surges, with the count, the times-usual figure and the creator wallets](docs/surges.png)
+
+![By launchpad: launches, graduated, and graduated within 60 seconds](docs/launchpads.png)
+
+On 5 December 2026 at 03:26 UTC the hosted board had counted 185,400 launches since 30 November 22:23 UTC.
+
+## How it is counted
+
+- **A launch** is a token's first pool on a launchpad: pump.fun, Meteora DBC, StonkFun, Raydium LaunchLab, LetsBonk, Bags, Moonshot or Moonit.
+- **A surge** is one ticker launched 15 or more times in one hour (UTC), and at least 5 times its own average over every other hour counted. A name that is launched steadily all day is left out. `$buffett` and `Buffett` are one ticker.
+- **Graduated** means the coin has a pool on an exchange outside the launchpads, created after its launch.
+- **Creator wallets** are read from Solana (below).
+
+Dead coins are counted like the rest. No price is shown anywhere, because a price on a launch curve is whatever the last buy printed. Names that are slurs are shown with their vowels starred.
+
+The surge rule is 58 lines with no model in it: `src/surge.ts`.
 
 ## How CoinGecko API is used
 
-To be written against the finished build. The one endpoint the board calls is the onchain pools megafilter, from `collector/collect.mjs`.
+Every launch on the board comes from one CoinGecko endpoint, the onchain pools megafilter (`/onchain/pools/megafilter`, Analyst plan or above), called from `collector/collect.mjs`:
+
+```
+networks=solana
+sort=pool_created_at_desc
+pool_created_hour_min=N
+pool_created_hour_max=N+1
+include=base_token
+page=1..
+```
+
+- **Why the megafilter.** It pages through a whole hour of new pools on every Solana exchange at once (about 2,000 pools an hour), which is what counting every launch needs. The `new_pools` endpoint only holds the latest few hundred.
+- **Hourly read.** Every 55 minutes the collector reads the pools created between one and two hours ago, newest first, to the last page: 75 to 81 calls.
+- **5-minute read.** In between, it reads the newest hour from the top only as far as the first page with nothing new on it. This is what keeps the live view minutes old.
+- **Why it runs all the time.** A dead pool drops out of the listing within days. Measured on 4 December 2026: about 2,000 pools were listed for an hour up to 3 days old, 510 for an hour 7 days old, 21 for an hour 30 days old. A launch that is not stored while it is listed cannot be counted later, so after a stop the collector first reads every hour it missed.
+- **What is kept from each pool.** Address, creation time, exchange, the base token's address, name and symbol (from `include=base_token`), and the price, value, liquidity, volume and trade counts as they stood when it was seen. The board itself uses the first six: the launch is the creation time of a token's first pool on a launchpad, and graduation is a later pool of the same token on another exchange.
+- **Staying inside the allowance.** Once a cycle the collector reads its own usage from `/key` and projects the month's total. If that passes 80% of the allowance the 5-minute reads stop and the hourly reads carry on alone, coming back under 60% (`collector/usage.mjs`). The figure is on `/healthz`.
+
+Data provided by [CoinGecko](https://www.coingecko.com/en/api).
 
 ## How Solana is used
 
-To be written against the finished build.
+CoinGecko says which coins launched. Solana says whose they are.
 
-## Screenshots
+A pump.fun coin's launch pool is its bonding curve account, and that account stores a creator wallet. The board reads those accounts straight from a Solana RPC with `getMultipleAccounts`, 100 coins a call, and decodes the creator from the account data (`src/creators.ts`). No indexer is involved, and any Solana RPC works.
 
-To be added.
+That turns a count into a finding. A surge of 31 launches reads very differently when all 31 name one creator wallet than when they name 25.
 
-Data provided by [CoinGecko](https://www.coingecko.com/en/api).
+The stored creator is the wallet the launcher named in the create instruction, which is not always the wallet that signed and paid: of 8 coins traced to their first transaction on 4 December 2026, 3 named the signer and 5 named another wallet. So the board says a coin "names" a wallet and never "launched by". Other launchpads keep this elsewhere and are not read.
+
+## Run it
+
+Needs Node 24 or later. There are no packages to install.
+
+**With no API key**, on a sample of twelve hours of launches (3 December 2026, 00:00 to 12:00 UTC, in `sample/`):
+
+```bash
+npm run sample
+```
+
+Then open http://localhost:8787. The sample has no creator wallets unless a Solana RPC is set, and its "live" view is the last hour of the sample.
+
+**With a key**, collecting for real:
+
+1. Copy `.env.example` to `.env` and add a CoinGecko API key (Analyst plan or above). Add `SOLANA_RPC_URL` or `HELIUS_API_KEY` for the creator wallets; without either the board runs with none.
+2. Start the collector and the board together:
+
+```bash
+node --env-file=.env src/start.ts
+```
+
+The board has something to show after the first hourly read, and surges once a few hours are in.
+
+**Tests:**
+
+```bash
+npm test
+```
+
+## How it is built
+
+- `collector/collect.mjs` writes each pool once to `data/pools-YYYY-MM-DD.jsonl`.
+- `src/db.ts` loads those files into SQLite (`node:sqlite`) and derives the launches.
+- `src/surge.ts` finds the surges, `src/board.ts` builds the board, the replay and the live view.
+- `src/creators.ts` reads the creator wallets from Solana.
+- `src/server.ts` serves the page and four JSON routes (`/api/board`, `/api/live`, `/api/replay`, `/api/surge`), rebuilding on a worker thread every 2 minutes.
+- `web/` is plain HTML, CSS and JavaScript, with the bubbles drawn on a canvas.
+
+Node runs the TypeScript as it is, so there is no build step and no dependency to audit. The hosted board is one small machine on Fly.io with a volume (`Dockerfile`, `fly.toml`).

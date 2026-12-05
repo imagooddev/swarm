@@ -8,7 +8,8 @@ import { closeSync, mkdirSync, openSync, readSync, readdirSync, statSync } from 
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const DATA_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "data");
+/** The collector's folder, or the one DATA_DIR names (the sample run sets it). */
+export const DATA_DIR = process.env.DATA_DIR || join(dirname(fileURLToPath(import.meta.url)), "..", "data");
 
 // A pool on one of these is the bonding curve a coin is born on, so its
 // creation time is the coin's launch. A pool anywhere else is either where a
