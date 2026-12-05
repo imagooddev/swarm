@@ -25,12 +25,12 @@ test("fast reads stop past 80% projected and come back only under 60%", () => {
   // 600 an hour: 20,600 + 394,200 = 414,800, 83% of the allowance.
   const off = reading({ used: 20_600, limit: LIMIT }, prev, NOW);
   assert.equal(off.fast, false);
-  // An hour on at 500 an hour: 70%, between the two marks, so still off.
+  // An hour on, 1,100 calls over the two hours on record: 550 an hour, 76%, between the two marks, so still off.
   const later = NOW + 3_600_000;
   const still = reading({ used: 21_100, limit: LIMIT }, off, later);
   assert.equal(still.fast, false);
-  // At 400 an hour: 57%, back on.
-  const back = reading({ used: 21_000, limit: LIMIT }, off, later);
+  // 700 over the two hours: 350 an hour, 50%, back on.
+  const back = reading({ used: 20_700, limit: LIMIT }, off, later);
   assert.equal(back.fast, true);
 });
 
@@ -45,4 +45,17 @@ test("a reading too close, too old, or from before a reset falls back to the mon
 test("the health line says what was read", () => {
   const u = reading({ used: 8_700, limit: LIMIT }, null, NOW);
   assert.equal(say(u), "CoinGecko: 8,700 of 500,000 calls used this month, 100 an hour, projected 74,400 by the end of the month, 5-minute reads on; read 2026-12-04T15:00:00.000Z");
+});
+
+test("one busy hour is spread over the readings of the last six", () => {
+  const at = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
+  // Five quiet hours at 250, then 1,500 calls of somebody's testing in the last one.
+  const prev = { at: at(1), used: 21_000, fast: true, past: [5, 4, 3, 2].map((h) => ({ at: at(h), used: 21_000 - (h - 1) * 250 })) };
+  const u = reading({ used: 22_750, limit: LIMIT }, prev, NOW);
+  assert.equal(u.perHour, 550); // 2,750 over five hours, where the last hour alone reads 1,750
+  assert.equal(u.fast, true);
+  assert.equal(u.past.length, 5);
+  // Readings older than six hours, or from before a reset, are dropped.
+  const old = { at: at(1), used: 21_000, fast: true, past: [{ at: at(9), used: 1_000 }, { at: at(2), used: 400_000 }] };
+  assert.deepEqual(reading({ used: 21_250, limit: LIMIT }, old, NOW).past, [{ at: at(1), used: 21_000 }]);
 });
