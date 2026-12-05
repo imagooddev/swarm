@@ -131,10 +131,12 @@ body.one {
   position: absolute;
   left: 0;
   bottom: 0;
-  max-width: 30em;
+  /* Wide enough for the longest caption to sit on two lines on a desktop. */
+  max-width: 42em;
   margin: 0;
   color: var(--soft);
   font-size: 13px;
+  text-wrap: balance;
   pointer-events: none;
 }
 
