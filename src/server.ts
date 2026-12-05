@@ -10,7 +10,7 @@ import { type SurgeAt, launchesOf, surgeAt } from "./board.ts";
 import { named } from "./creators.ts";
 import { say } from "../collector/usage.mjs";
 import { DATA_DIR, open } from "./db.ts";
-import { bars } from "./png.ts";
+import { bars, drawable } from "./png.ts";
 import { HOME, head, surgeWords } from "./share.ts";
 import { ticker } from "./surge.ts";
 
@@ -118,7 +118,11 @@ const server = createServer((req, res) => {
     const stats = at ? statsOf(at.tick, at.hour) : null;
     if (at && !stats?.launches) return send(404, "text/plain", "Not found");
     const hours = stats ? stats.minutes : ((JSON.parse(boardJson) as { board: { hours: Array<{ launches: number }> } | null } | null)?.board?.hours ?? []).map((h) => h.launches);
-    return send(200, "image/png", bars(hours, stats ? "all" : null), "public, max-age=300");
+    // A ticker the block letters cannot spell, or one too long to read at that size, leaves the board's name as the title.
+    const named = stats && stats.label.length <= 16 && drawable(stats.label);
+    const count = stats ? `${stats.launches.toLocaleString("en-US")} ${stats.launches === 1 ? "LAUNCH" : "LAUNCHES"} IN ONE HOUR${Date.now() / 1000 < at!.hour + 3600 ? ", SO FAR" : ""}` : "";
+    const words = stats ? { title: named ? stats.label : "SWARM", sub: count, brand: named ? "SWARM" : "", accent: !!named } : { title: "SWARM", sub: "NAMES FLOODING SOLANA LAUNCHPADS" };
+    return send(200, "image/png", bars(hours, stats ? "all" : null, words), "public, max-age=300");
   }
   if (url.pathname === "/healthz") {
     if (!ready) return send(503, "text/plain", "no board yet");

@@ -96,7 +96,7 @@ npm test
 - `collector/collect.mjs` writes each pool once to `data/pools-YYYY-MM-DD.jsonl`.
 - `src/db.ts` loads those files into SQLite (`node:sqlite`) and derives the launches.
 - `src/surge.ts` finds the surges, `src/board.ts` builds the board, the replay, the live view and the record of one surge.
-- `src/share.ts` writes the title and description a posted link shows, and `src/png.ts` draws its picture straight into a PNG, with no font and no image library.
+- `src/share.ts` writes the title and description a posted link shows, and `src/png.ts` draws its picture straight into a PNG, block letters included, with no font file and no image library.
 - `src/creators.ts` reads the creator wallets from Solana.
 - `src/server.ts` serves the page, the link pictures (`/og.png`) and four JSON routes (`/api/board`, `/api/live`, `/api/replay`, `/api/surge`), rebuilding on a worker thread every 2 minutes.
 - `web/` is plain HTML, CSS and JavaScript, with the bubbles drawn on a canvas.

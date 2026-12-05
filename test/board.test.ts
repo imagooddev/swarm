@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { build, launchesOf, live, replay, surgeAt } from "../src/board.ts";
 import { deriveFresh, deriveLaunches, loadPools, open } from "../src/db.ts";
 import { mask } from "../src/mask.ts";
-import { bars } from "../src/png.ts";
+import { bars, drawable } from "../src/png.ts";
 import { head, surgeWords } from "../src/share.ts";
 
 const HOUR = 3600;
@@ -201,6 +201,11 @@ test("a link's picture is a PNG of the right size, and its words escape whatever
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   assert.equal(png.readUInt32BE(16), 1200);
   assert.equal(png.readUInt32BE(20), 630);
+  // Words change the picture, and a ticker the block letters cannot spell is not drawn in part.
+  const worded = bars([0, 3, 9, 1], "all", { title: "OLD", sub: "40 LAUNCHES IN ONE HOUR", brand: "SWARM", accent: true });
+  assert.equal(worded.readUInt32BE(16), 1200);
+  assert.ok(!worded.equals(png));
+  assert.deepEqual([drawable("B*GC**N"), drawable("old-1"), drawable("狗"), drawable("")], [true, true, false, false]);
   const db = seeded();
   const s = surgeAt(db, "OLD", H(2));
   assert.ok(s);
