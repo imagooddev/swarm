@@ -71,15 +71,7 @@ The stored creator is the wallet the launcher named in the create instruction, w
 
 Needs Node 24 or later. There are no packages to install.
 
-**With no API key**, on a sample of twelve hours of launches (3 December 2026, 00:00 to 12:00 UTC, in `sample/`):
-
-```bash
-npm run sample
-```
-
-Then open http://localhost:8787. The sample has no creator wallets unless a Solana RPC is set, and its "live" view is the last hour of the sample.
-
-**With a key**, collecting for real:
+The quickest look is the hosted board at https://surge-board.fly.dev. No launch data ships with this repo: it is CoinGecko's, and their API terms do not allow republishing it, so a local board collects its own.
 
 1. Copy `.env.example` to `.env` and add a CoinGecko API key (Analyst plan or above). Add `SOLANA_RPC_URL` or `HELIUS_API_KEY` for the creator wallets; without either the board runs with none.
 2. Start the collector and the board together:
@@ -88,7 +80,7 @@ Then open http://localhost:8787. The sample has no creator wallets unless a Sola
 node --env-file=.env src/start.ts
 ```
 
-The board has something to show after the first hourly read, and surges once a few hours are in.
+Then open http://localhost:8787. The live view fills within minutes, and surges appear once a few hours are in, because a surge is measured against the name's other hours. `COLLECT=off` serves what is already in `data/` without collecting, and `DATA_DIR` points the board at another folder.
 
 **Tests:**
 

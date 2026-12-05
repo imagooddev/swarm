@@ -4,7 +4,6 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
-    "test": "node --test \"test/*.test.ts\"",
-    "sample": "node src/sample.ts"
+    "test": "node --test \"test/*.test.ts\""
   }
 }

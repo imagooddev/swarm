@@ -2,8 +2,6 @@
 .env
 .env.*
 data
-data-sample
-sample
 test
 *.log
 *.pid
