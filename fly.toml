@@ -1,6 +1,6 @@
 # One machine: the collector and the board share the volume at /app/data.
 # Set `app` to the name the app was created under.
-app = "surge-board"
+app = "swarm"
 primary_region = "ams"
 
 [http_service]

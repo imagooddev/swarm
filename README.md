@@ -1,10 +1,10 @@
-# Surge board
+# Swarm
 
 Which names are flooding Solana's launchpads right now.
 
-When something catches attention, the same ticker gets launched dozens of times inside an hour: sometimes by a crowd, sometimes by one wallet. The Surge board counts every launch on eight Solana launchpads, finds the hours where one ticker ran far above its own usual rate, and shows who is behind them.
+When something catches attention, the same ticker gets launched dozens of times inside an hour: sometimes by a crowd, sometimes by one wallet. Swarm counts every launch on eight Solana launchpads, finds the hours where one ticker ran far above its own usual rate, and shows who is behind them.
 
-Live: https://surge-board.fly.dev
+Live: https://swarm.fly.dev
 
 ![The live view: every name launched in the last 60 minutes as a bubble, surges in orange](docs/live.png)
 
@@ -74,7 +74,7 @@ The stored creator is the wallet the launcher named in the create instruction, w
 
 Needs Node 24 or later. There are no packages to install.
 
-The quickest look is the hosted board at https://surge-board.fly.dev. No launch data ships with this repo: it is CoinGecko's, and their API terms do not allow republishing it, so a local board collects its own.
+The quickest look is the hosted board at https://swarm.fly.dev. No launch data ships with this repo: it is CoinGecko's, and their API terms do not allow republishing it, so a local board collects its own.
 
 1. Copy `.env.example` to `.env` and add a CoinGecko API key (Analyst plan or above). Add `SOLANA_RPC_URL` or `HELIUS_API_KEY` for the creator wallets; without either the board runs with none.
 2. Start the collector and the board together:
