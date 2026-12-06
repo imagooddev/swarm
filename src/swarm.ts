@@ -12,6 +12,49 @@
 
 export type Launched = { symbol: string | null; launchedAt: number; second: boolean };
 
+/**
+ * The same launches held as columns: one number a launch for its ticker
+ * (an index into `names`, -1 for none), its time and whether it got a
+ * second pool. A week of launches as one object each, three times a
+ * rebuild, was 400 MB on a host with 512 (2026-12-06).
+ */
+export type Column = { n: number; id: Int32Array; at: Float64Array; second: Uint8Array; names: string[] };
+
+export function columns(rows: Iterable<{ symbol: string | null; launchedAt: number; second?: unknown }>): Column {
+  let cap = 1 << 16;
+  let id = new Int32Array(cap);
+  let at = new Float64Array(cap);
+  let second = new Uint8Array(cap);
+  const names: string[] = [];
+  const ids = new Map<string, number>();
+  let n = 0;
+  for (const r of rows) {
+    if (n === cap) {
+      cap *= 2;
+      const [i2, a2, s2] = [new Int32Array(cap), new Float64Array(cap), new Uint8Array(cap)];
+      i2.set(id);
+      a2.set(at);
+      s2.set(second);
+      [id, at, second] = [i2, a2, s2];
+    }
+    const t = ticker(r.symbol);
+    let k = -1;
+    if (t) {
+      k = ids.get(t) ?? -1;
+      if (k < 0) {
+        k = names.length;
+        names.push(t);
+        ids.set(t, k);
+      }
+    }
+    id[n] = k;
+    at[n] = r.launchedAt;
+    second[n] = r.second ? 1 : 0;
+    n++;
+  }
+  return { n, id, at, second, names };
+}
+
 export type Swarm = {
   ticker: string;
   /** Unix start of the hour. */
@@ -64,22 +107,27 @@ export function against(launches: number, rest: number, baseHours: number): { re
  * the first launch ever collected; `launches` need only reach one window
  * behind the oldest hour wanted.
  */
-export function swarms(launches: Launched[], from: number, rule: Rule = {}): Swarm[] {
+export function swarms(launches: Launched[] | Column, from: number, rule: Rule = {}): Swarm[] {
   const min = rule.min ?? 15;
-  const byTicker = new Map<string, Map<number, { launches: number; second: number }>>();
-  for (const l of launches) {
-    const t = ticker(l.symbol);
-    if (!t) continue;
-    const hour = Math.floor(l.launchedAt / HOUR) * HOUR;
-    let hours = byTicker.get(t);
-    if (!hours) byTicker.set(t, (hours = new Map()));
+  const c = Array.isArray(launches) ? columns(launches) : launches;
+  // A ticker launched fewer than `min` times in all has no hour that reaches it: only the rest are counted by hour.
+  const total = new Int32Array(c.names.length);
+  for (let i = 0; i < c.n; i++) if (c.id[i] >= 0) total[c.id[i]]++;
+  const byTicker = new Map<number, Map<number, { launches: number; second: number }>>();
+  for (let i = 0; i < c.n; i++) {
+    const k = c.id[i];
+    if (k < 0 || total[k] < min) continue;
+    const hour = Math.floor(c.at[i] / HOUR) * HOUR;
+    let hours = byTicker.get(k);
+    if (!hours) byTicker.set(k, (hours = new Map()));
     const row = hours.get(hour) ?? { launches: 0, second: 0 };
     row.launches++;
-    if (l.second) row.second++;
+    if (c.second[i]) row.second++;
     hours.set(hour, row);
   }
   const out: Swarm[] = [];
-  for (const [t, hours] of byTicker) {
+  for (const [k, hours] of byTicker) {
+    const t = c.names[k];
     for (const [hour, row] of hours) {
       if (row.launches < min) continue;
       const baseHours = baseOf(hour, from, rule);

@@ -5,7 +5,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { NO_CREATOR, type Named, named } from "./creators.ts";
 import { mask } from "./mask.ts";
-import { MIN_HISTORY_HOURS, type Launched, type Rule, type Swarm, WINDOW_HOURS, against, baseOf, swarms, ticker } from "./swarm.ts";
+import { MIN_HISTORY_HOURS, type Column, type Rule, type Swarm, WINDOW_HOURS, against, baseOf, columns, swarms, ticker } from "./swarm.ts";
 
 const HOUR = 3600;
 
@@ -46,6 +46,12 @@ function span(db: DatabaseSync): { from: number; to: number } | null {
   return r.a === null || r.b === null ? null : { from: r.a, to: r.b };
 }
 
+/** Every launch since `since`, as columns, read a row at a time so the rows are never all held as objects. */
+function load(db: DatabaseSync, since: number): Column {
+  const rows = db.prepare("SELECT symbol, launched_at launchedAt, grad_pool IS NOT NULL second FROM launches WHERE launched_at >= ?").iterate(since);
+  return columns(rows as unknown as Iterable<{ symbol: string | null; launchedAt: number; second: number }>);
+}
+
 /**
  * The hours the board shows: the newest `windowHours` that hold a launch, or
  * all of them while fewer have been collected. Older launches stay stored
@@ -68,12 +74,11 @@ export function build(db: DatabaseSync, opts: Opts & { recentHours?: number; top
   if (!all0) return null;
   const { first, last, count, index } = shown(all0, windowHours);
   // One window behind the oldest hour shown: what that hour is measured against.
-  const rows = db.prepare("SELECT symbol, launched_at launchedAt, grad_pool IS NOT NULL second FROM launches WHERE launched_at >= ?").all(first - windowHours * HOUR) as unknown as Array<{ symbol: string | null; launchedAt: number; second: number }>;
-  const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: Boolean(r.second) }));
+  const col = load(db, first - windowHours * HOUR);
   const from = Math.max(all0.from, first);
   const to = all0.to;
 
-  const all = swarms(launched, all0.from, opts).filter((s) => s.hour >= first && (s.times === null || s.times >= minTimes));
+  const all = swarms(col, all0.from, opts).filter((s) => s.hour >= first && (s.times === null || s.times >= minTimes));
   const latest = all.filter((s) => s.hour > last - recentHours * HOUR).sort((a, b) => b.hour - a.hour || b.launches - a.launches).slice(0, latestCap);
   const peak = new Map<string, Swarm>();
   for (const s of all) {
@@ -86,13 +91,12 @@ export function build(db: DatabaseSync, opts: Opts & { recentHours?: number; top
   for (const s of [...latest, ...biggest]) if (!wanted.has(s.ticker)) wanted.set(s.ticker, new Array<number>(count).fill(0));
   const perHour = new Array<number>(count).fill(0);
   let inside = 0;
-  for (const l of launched) {
-    if (l.launchedAt < first) continue;
+  for (let j = 0; j < col.n; j++) {
+    if (col.at[j] < first) continue;
     inside++;
-    const i = index(l.launchedAt);
+    const i = index(col.at[j]);
     perHour[i]++;
-    const t = ticker(l.symbol);
-    const series = t ? wanted.get(t) : undefined;
+    const series = col.id[j] >= 0 ? wanted.get(col.names[col.id[j]]) : undefined;
     if (series) series[i]++;
   }
   const withSeries = (s: Swarm): SwarmRow => ({ ...s, label: mask(s.ticker), series: wanted.get(s.ticker) as number[], creators: named(creatorsOf(db, s.ticker, s.hour)) });
@@ -222,22 +226,24 @@ export function replay(db: DatabaseSync, opts: Opts & { floor?: number; cap?: nu
   const all = span(db);
   if (!all) return null;
   const { first, count, index } = shown(all, windowHours);
-  const rows = db.prepare("SELECT symbol, launched_at launchedAt FROM launches WHERE launched_at >= ?").all(first - windowHours * HOUR) as unknown as Array<{ symbol: string | null; launchedAt: number }>;
+  const col = load(db, first - windowHours * HOUR);
   const launches = new Array<number>(count).fill(0);
+  // A name launched fewer than `floor` times in the hours shown has no hour that reaches it: only the rest get a series.
+  const total = new Int32Array(col.names.length);
+  for (let j = 0; j < col.n; j++) if (col.at[j] >= first && col.id[j] >= 0) total[col.id[j]]++;
   const series = new Map<string, number[]>();
-  for (const r of rows) {
-    if (r.launchedAt < first) continue;
-    const i = index(r.launchedAt);
+  for (let j = 0; j < col.n; j++) {
+    if (col.at[j] < first) continue;
+    const i = index(col.at[j]);
     launches[i]++;
-    const t = ticker(r.symbol);
-    if (!t) continue;
-    let s = series.get(t);
-    if (!s) series.set(t, (s = new Array<number>(count).fill(0)));
+    const k = col.id[j];
+    if (k < 0 || total[k] < floor) continue;
+    let s = series.get(col.names[k]);
+    if (!s) series.set(col.names[k], (s = new Array<number>(count).fill(0)));
     s[i]++;
   }
   const marked = new Map<string, number[]>();
-  const launched: Launched[] = rows.map((r) => ({ symbol: r.symbol, launchedAt: r.launchedAt, second: false }));
-  for (const s of swarms(launched, all.from, opts)) {
+  for (const s of swarms(col, all.from, opts)) {
     if (s.hour < first || (s.times !== null && s.times < minTimes)) continue;
     const list = marked.get(s.ticker) ?? [];
     list.push(index(s.hour));
@@ -291,27 +297,28 @@ export function live(db: DatabaseSync, opts: Opts & { floor?: number; cap?: numb
   // What the 60 minutes are measured against: the window before them, or what there is of it.
   const base = Math.min(windowHours, Math.max(0, (from - all.from) / HOUR));
   const judged = base >= (opts.minHistoryHours ?? MIN_HISTORY_HOURS) && base > 0;
-  const rows = db.prepare("SELECT symbol, launched_at launchedAt FROM launches WHERE launched_at >= ?").all(from - windowHours * HOUR) as unknown as Array<{ symbol: string | null; launchedAt: number }>;
-  const before = new Map<string, number>();
-  const inside = new Map<string, number[]>();
+  const col = load(db, from - windowHours * HOUR);
+  const before = new Int32Array(col.names.length);
+  const inside = new Map<number, number[]>();
   let launches = 0;
-  for (const r of rows) {
-    const within = r.launchedAt >= from;
+  for (let j = 0; j < col.n; j++) {
+    const within = col.at[j] >= from;
     if (within) launches++;
-    const t = ticker(r.symbol);
-    if (!t) continue;
+    const k = col.id[j];
+    if (k < 0) continue;
     if (!within) {
-      before.set(t, (before.get(t) ?? 0) + 1);
+      before[k]++;
       continue;
     }
-    let b = inside.get(t);
-    if (!b) inside.set(t, (b = new Array<number>(HOUR / BUCKET).fill(0)));
-    b[Math.floor((r.launchedAt - from) / BUCKET)]++;
+    let b = inside.get(k);
+    if (!b) inside.set(k, (b = new Array<number>(HOUR / BUCKET).fill(0)));
+    b[Math.floor((col.at[j] - from) / BUCKET)]++;
   }
   const tickers = [...inside]
-    .map(([t, buckets]) => {
+    .map(([k, buckets]) => {
+      const t = col.names[k];
       const total = buckets.reduce((s, v) => s + v, 0);
-      const { times } = judged ? against(total, before.get(t) ?? 0, base) : { times: 0 };
+      const { times } = judged ? against(total, before[k], base) : { times: 0 };
       return { ticker: t, label: mask(t), total, buckets, swarm: judged && total >= min && (times === null || times >= minTimes) };
     })
     .filter((t) => t.total >= floor)
