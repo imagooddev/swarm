@@ -419,6 +419,13 @@ footer p {
   font-size: 14px;
 }
 
+.pad-note {
+  margin: var(--s4) 0 0;
+  max-width: 65ch;
+  color: var(--soft);
+  font-size: 14px;
+}
+
 .pad-key > span {
   display: inline-flex;
   align-items: center;

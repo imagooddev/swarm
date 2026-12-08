@@ -31,7 +31,7 @@ On 5 December 2026 at 06:46 UTC the hosted board had counted 189,790 launches si
 - **A swarm** is one ticker launched 15 or more times in one hour (UTC), and at least 5 times its own hourly average over the 7 days before. A name that is launched steadily all day is left out. `$buffett` and `Buffett` are one ticker.
 - **Only the days before count.** A swarm's figures are settled when its hour ends and do not move afterwards, so a link to it says the same thing next week. An hour with fewer than 12 hours collected behind it is not judged.
 - **The board shows the last 7 days.** Older launches stay stored: they are what newer swarms are measured against, and what an old link opens.
-- **Graduated** means the coin has a pool on an exchange outside the launchpads, created after its launch.
+- **Graduated** means the coin has a pool on an exchange outside the launchpads, created after its launch. Each launchpad sets its own curve, so the rates are not like for like between them.
 - **Creator wallets** are read from Solana (below).
 
 Dead coins are counted like the rest. No price is shown anywhere, because a price on a launch curve is whatever the last buy printed. Names that are slurs are shown with their vowels starred.
