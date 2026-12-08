@@ -123,7 +123,7 @@ const server = createServer((req, res) => {
     // A ticker the block letters cannot spell, or one too long to read at that size, leaves the board's name as the title.
     const named = stats && stats.label.length <= 16 && drawable(stats.label);
     const count = stats ? `${stats.launches.toLocaleString("en-US")} ${stats.launches === 1 ? "LAUNCH" : "LAUNCHES"} IN ONE HOUR${Date.now() / 1000 < at!.hour + 3600 ? ", SO FAR" : ""}` : "";
-    const words = stats ? { title: named ? stats.label : "SWARM", sub: count, brand: named ? "SWARM" : "", accent: !!named } : { title: "SWARM", sub: "NAMES FLOODING SOLANA LAUNCHPADS" };
+    const words = stats ? { title: named ? stats.label : "SWARM", sub: count, brand: named ? "SWARM" : "", accent: !!named } : { title: "SWARM", sub: "NARRATIVES FLOODING SOLANA LAUNCHPADS" };
     return send(200, "image/png", bars(hours, stats ? "all" : null, words), "public, max-age=300");
   }
   if (url.pathname === "/healthz") {

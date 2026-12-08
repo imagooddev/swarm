@@ -12,7 +12,7 @@ export const attr = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, 
 export type Meta = { title: string; description: string; url: string; image: string };
 
 export const HOME: Omit<Meta, "url" | "image"> = {
-  title: "Swarm: the names flooding Solana launchpads, live",
+  title: "Swarm: the narratives flooding Solana launchpads, live",
   description: "One ticker launched many times inside an hour on Solana's launchpads, counted from every launch.",
 };
 

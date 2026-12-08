@@ -1,6 +1,6 @@
 # Swarm
 
-Which names are flooding Solana's launchpads right now.
+Which narratives are flooding Solana's launchpads right now.
 
 When something catches attention, the same ticker gets launched dozens of times inside an hour: sometimes by a crowd, sometimes by one wallet. Swarm counts every launch on eight Solana launchpads, finds the hours where one ticker ran far above its own usual rate, and shows who is behind them.
 
